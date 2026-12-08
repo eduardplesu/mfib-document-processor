@@ -1,5 +1,7 @@
-export type JobStatus = "uploading" | "queued" | "processing" | "completed" | "review" | "failed";
-export type DocumentStatus = "uploading" | "queued" | "processing" | "completed" | "review" | "failed";
+import type { PiiOutputFormat, ProcessingMode } from "./pii/records";
+
+export type JobStatus = "uploading" | "finalizing" | "queued" | "processing" | "completed" | "review" | "failed" | "cancelling" | "cancelled";
+export type DocumentStatus = "uploading" | "queued" | "processing" | "completed" | "review" | "failed" | "cancelled";
 export type OutputFormat = "content.md";
 
 export interface JobRecord {
@@ -11,12 +13,14 @@ export interface JobRecord {
   documentCount: number;
   completedCount: number;
   failedCount: number;
+  mode: ProcessingMode;
 }
 
 export interface DocumentRecord {
   documentId: string;
   jobId: string;
   ownerId: string;
+  tenantId: string;
   originalName: string;
   blobName: string;
   size: number;
@@ -28,7 +32,14 @@ export interface DocumentRecord {
   warning?: string;
   operationId?: string;
   outputs?: string[];
+  outputEtags?: Partial<Record<PiiOutputFormat, string>> | null;
   sourceSha256?: string;
+  mode: ProcessingMode;
+  stage?: string;
+  technicalValidationPassed?: boolean;
+  humanReviewCompleted?: boolean;
+  ocrQualityWarning?: boolean;
+  etag?: string;
 }
 
 export interface AuthenticatedUser {

@@ -173,4 +173,47 @@ describe("user isolation and session cleanup", () => {
     await expect(getOwnedJob("job-1", "user-1", "tenant-1")).resolves.toBeNull();
     await expect(getOwnedDocument("doc-1", "user-1", "tenant-1")).resolves.toBeNull();
   });
+
+  it("waits for an anonymization upload SAS to expire before deleting session data", async () => {
+    mocks.jobs.listEntities.mockReturnValue(entities({
+      partitionKey: "owner", rowKey: "user-1:job-1", JobId: "job-1", OwnerId: "user-1",
+      TenantId: "tenant-1", Status: "cancelled", Mode: "anonymization",
+      UploadSasExpiresAt: new Date(Date.now() + 60_000).toISOString()
+    }));
+    mocks.documents.listEntities.mockReturnValue(entities({
+      partitionKey: "job-1", rowKey: "doc-1", JobId: "job-1", DocumentId: "doc-1",
+      OwnerId: "user-1", TenantId: "tenant-1", Status: "cancelled"
+    }));
+    mocks.archives.listEntities.mockReturnValue(entities());
+
+    await expect(clearUserSession({
+      objectId: "user-1", tenantId: "tenant-1", name: "User One", roles: ["Processor.User"]
+    })).rejects.toThrow("expirarea autorizației");
+    expect(mocks.jobs.deleteEntity).not.toHaveBeenCalled();
+    expect(mocks.documents.deleteEntity).not.toHaveBeenCalled();
+  });
+
+  it("removes private PII artifacts and pseudonym mappings after upload authorization expires", async () => {
+    getOrCreateContainer("results").listed.push(
+      "job-1/doc-1/pii/review.json", "job-1/doc-1/pii/exports/attempt/candidate.pdf",
+      "job-1/pii-pseudonyms.json", "other-job/doc-2/pii/review.json"
+    );
+    getOrCreateContainer("outputs").listed.push("job-1/doc-1/document.redacted.pdf");
+    mocks.jobs.listEntities.mockReturnValue(entities({
+      partitionKey: "owner", rowKey: "user-1:job-1", JobId: "job-1", OwnerId: "user-1",
+      TenantId: "tenant-1", Status: "cancelled", Mode: "anonymization",
+      UploadSasExpiresAt: "2000-01-01T00:00:00Z"
+    }));
+    mocks.documents.listEntities.mockReturnValue(entities({
+      partitionKey: "job-1", rowKey: "doc-1", JobId: "job-1", DocumentId: "doc-1",
+      OwnerId: "user-1", TenantId: "tenant-1", Status: "cancelled"
+    }));
+    mocks.archives.listEntities.mockReturnValue(entities());
+
+    await clearUserSession({ objectId: "user-1", tenantId: "tenant-1", name: "User One", roles: ["Processor.User"] });
+    expect(getOrCreateContainer("results").deleted).toEqual([
+      "job-1/doc-1/pii/review.json", "job-1/doc-1/pii/exports/attempt/candidate.pdf", "job-1/pii-pseudonyms.json"
+    ]);
+    expect(getOrCreateContainer("outputs").deleted).toContain("job-1/doc-1/document.redacted.pdf");
+  });
 });

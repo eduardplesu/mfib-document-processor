@@ -17,8 +17,13 @@ export async function GET(request: NextRequest, { params }: Context) {
       return Response.json({ error: "Arhiva nu a fost găsită." }, { status: 404 });
     }
     if (record.Status !== "completed") return Response.json({ error: "Arhiva nu este gata." }, { status: 409 });
+    const etag = record.Mode === "anonymization" && typeof record.BlobEtag === "string" && record.BlobEtag !== "*"
+      ? record.BlobEtag : undefined;
+    if (record.Mode === "anonymization" && !etag) {
+      return Response.json({ error: "Integritatea arhivei nu poate fi verificată." }, { status: 409 });
+    }
     const blob = getBlobService().getContainerClient(config.outputsContainer).getBlobClient(`archives/${archiveId}.zip`);
-    const buffer = await blob.downloadToBuffer();
+    const buffer = await blob.downloadToBuffer(0, undefined, etag ? { conditions: { ifMatch: etag } } : undefined);
     return new Response(new Uint8Array(buffer), {
       headers: {
         "content-type": "application/zip",
@@ -31,6 +36,9 @@ export async function GET(request: NextRequest, { params }: Context) {
   } catch (error) {
     if (error instanceof Error && "statusCode" in error && error.statusCode === 404) {
       return Response.json({ error: "Arhiva nu a fost găsită." }, { status: 404 });
+    }
+    if (error instanceof Error && "statusCode" in error && error.statusCode === 412) {
+      return Response.json({ error: "Arhiva validată a fost modificată." }, { status: 409 });
     }
     throw error;
   }

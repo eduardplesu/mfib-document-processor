@@ -25,6 +25,7 @@ export async function GET(request: NextRequest) {
     roles: user.roles,
     appDisplayName: process.env.APP_DISPLAY_NAME ?? "Document Processor",
     organizationName: process.env.ORGANIZATION_NAME ?? "MFIB",
-    logoPath: process.env.BRANDING_LOGO_PATH ?? "/branding/ministry-logo.jpeg"
+    logoPath: process.env.BRANDING_LOGO_PATH ?? "/branding/ministry-logo.jpeg",
+    piiEnabled: process.env.ENABLE_PII_REDACTION === "true"
   }, { headers: { "cache-control": "no-store" } });
 }

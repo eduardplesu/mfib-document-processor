@@ -6,6 +6,8 @@ import { QueueClient } from "@azure/storage-queue";
 import { ZipArchive } from "archiver";
 import { Readable } from "node:stream";
 import { resultBlobName } from "./result-blob.js";
+import type { PiiWorkerDependencies } from "./pii-worker.js";
+import { allowedOutputFormats, isPiiOutputFormat, parsePiiOutputEtags, type ProcessingMode } from "../../src/lib/pii/records";
 
 const apiVersion = process.env.DOCUMENT_INTELLIGENCE_API_VERSION ?? "2024-11-30";
 const accountUrl = process.env.AZURE_STORAGE_ACCOUNT_URL!;
@@ -39,6 +41,7 @@ app.timer("reconcileOcr", {
   handler: async (_timer: Timer, context: InvocationContext) => {
     await enqueueWaitingJobs(context);
     await reconcile(context);
+    await reconcilePii(context);
     await cleanupArchives(context);
   }
 });
@@ -46,6 +49,13 @@ app.timer("reconcileOcr", {
 async function submitJob(message: JobMessage, context: InvocationContext): Promise<void> {
   const job = await getJob(message);
   if (!job || job.Status !== "queued") return;
+  if (job.Mode === "anonymization") {
+    if (process.env.ENABLE_PII_REDACTION !== "true" ||
+        job.OwnerId !== message.ownerId || job.TenantId !== message.tenantId) return;
+    const { processPiiJob } = await import("./pii-worker.js");
+    await processPiiJob(piiDependencies(), job, context);
+    return;
+  }
   const jobKeys = requireEntityKeys(job);
   if (!job.etag) throw new Error("Queued job has no ETag; refusing duplicate OCR submission.");
   try {
@@ -116,6 +126,33 @@ async function submitJob(message: JobMessage, context: InvocationContext): Promi
   await pollSubmittedJob({ ...job, ...jobKeys, JobId: message.jobId, OperationLocation: operationLocation }, operationLocation, token.token, context);
 }
 
+function piiDependencies(): PiiWorkerDependencies {
+  const endpoint = process.env.DOCUMENT_INTELLIGENCE_ENDPOINT;
+  if (!endpoint) throw new Error("DOCUMENT_INTELLIGENCE_ENDPOINT is required.");
+  return {
+    jobs, documents, blobs, endpoint,
+    getAccessToken: async () => {
+      const token = await credential.getToken("https://cognitiveservices.azure.com/.default");
+      if (!token?.token) throw new Error("Could not acquire an Azure AI access token.");
+      return token.token;
+    }
+  };
+}
+
+async function reconcilePii(context: InvocationContext): Promise<void> {
+  const candidates = jobs.listEntities({ queryOptions: { filter: "Mode eq 'anonymization'" } });
+  for await (const job of candidates) {
+    if (!["queued", "processing", "review", "cancelling"].includes(String(job.Status)) ||
+        (process.env.ENABLE_PII_REDACTION !== "true" && job.Status !== "cancelling")) continue;
+    try {
+      const { processPiiJob } = await import("./pii-worker.js");
+      await processPiiJob(piiDependencies(), job, context);
+    } catch {
+      context.error(`PII_RECONCILIATION_FAILED job=${String(job.JobId)}`);
+    }
+  }
+}
+
 type OperationPayload = { status?: string; result?: { details?: DiResult[] }; error?: { message?: string } };
 
 async function pollSubmittedJob(
@@ -146,6 +183,7 @@ async function pollSubmittedJob(
 async function reconcile(context: InvocationContext): Promise<void> {
   const pending = jobs.listEntities({ queryOptions: { filter: "Status eq 'processing'" } });
   for await (const job of pending) {
+    if (job.Mode === "anonymization") continue;
     const jobKeys = requireEntityKeys(job);
     const operationLocation = String(job.OperationLocation ?? "");
     if (!operationLocation) {
@@ -417,45 +455,74 @@ async function generateArchive(message: { archiveId: string; ownerId: string }, 
     throw error;
   }
   try {
-    const docs = JSON.parse(String(record.DocumentIds)) as Array<{ documentId: string; jobId: string; originalName: string; outputs: string[] }>;
+    const docs = JSON.parse(String(record.DocumentIds)) as Array<{
+      documentId: string; jobId: string; originalName: string; outputs: string[]; mode?: ProcessingMode;
+      outputEtags?: unknown
+    }>;
     const container = blobs.getContainerClient(process.env.OUTPUTS_CONTAINER ?? "outputs");
     const zip = new ZipArchive({ zlib: { level: 6 } });
+    const archiveFailure = new Promise<never>((_resolve, reject) => zip.once("error", reject));
+    void archiveFailure.catch(() => undefined);
+    const sourceStreams: Readable[] = [];
     const archiveBlob = container.getBlockBlobClient(`archives/${message.archiveId}.zip`);
     const uploadPromise = archiveBlob.uploadStream(zip, 4 * 1024 * 1024, 4, {
       blobHTTPHeaders: { blobContentType: "application/zip" }
     });
-    const uploadNames: string[] = [];
-    const directoryCounts = new Map<string, number>();
-    for (const doc of docs) {
-      const base = safeArchiveName(doc.originalName);
-      const count = (directoryCounts.get(base) ?? 0) + 1;
-      directoryCounts.set(base, count);
-      const directory = count === 1 ? base : `${base}-${count}`;
-      const allowedOutputs = doc.outputs.filter((f) => f === "content.md");
-      for (const filename of allowedOutputs) {
-        const safeOutput = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const blobName = `${doc.jobId}/${doc.documentId}/document.${safeOutput}`;
-        const source = await container.getBlobClient(blobName).download();
-        if (!source.readableStreamBody) throw new Error(`Missing output ${safeOutput} for ${doc.documentId}`);
-        const archivePath = `${directory}/document.${safeOutput}`;
-        zip.append(Readable.from(source.readableStreamBody as AsyncIterable<Uint8Array>), { name: archivePath });
-        uploadNames.push(archivePath);
+    void uploadPromise.catch(() => zip.destroy());
+    try {
+      const uploadNames: string[] = [];
+      const directoryCounts = new Map<string, number>();
+      for (const doc of docs) {
+        if ((doc.mode ?? "digitization") !== (record.Mode ?? "digitization")) throw new Error("Archive document mode is invalid.");
+        const base = safeArchiveName(doc.mode === "anonymization" ? doc.documentId : doc.originalName);
+        const count = (directoryCounts.get(base) ?? 0) + 1;
+        directoryCounts.set(base, count);
+        const directory = count === 1 ? base : `${base}-${count}`;
+        const allowedOutputs = doc.outputs.filter((f) => allowedOutputFormats(doc.mode ?? "digitization").includes(f));
+        const outputEtags = doc.mode === "anonymization" ? parsePiiOutputEtags(JSON.stringify(doc.outputEtags)) : undefined;
+        if (doc.mode === "anonymization" && (!outputEtags ||
+            allowedOutputs.some((format) => !isPiiOutputFormat(format) || !outputEtags[format]))) {
+          throw new Error("Archive output integrity metadata is missing.");
+        }
+        for (const filename of allowedOutputs) {
+          const safeOutput = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+          const blobName = `${doc.jobId}/${doc.documentId}/document.${safeOutput}`;
+          const etag = isPiiOutputFormat(filename) ? outputEtags?.[filename] : undefined;
+          const source = await container.getBlobClient(blobName).download(0, undefined,
+            etag ? { conditions: { ifMatch: etag } } : undefined);
+          if (!source.readableStreamBody) throw new Error(`Missing output ${safeOutput} for ${doc.documentId}`);
+          const archivePath = `${directory}/document.${safeOutput}`;
+          const stream = Readable.from(source.readableStreamBody as AsyncIterable<Uint8Array>);
+          stream.once("error", (error) => zip.destroy(error));
+          sourceStreams.push(stream);
+          zip.append(stream, { name: archivePath });
+          uploadNames.push(archivePath);
+        }
       }
+      const [, uploaded] = await Promise.race([Promise.all([zip.finalize(), uploadPromise]), archiveFailure]);
+      if (record.Mode === "anonymization" && !uploaded.etag) throw new Error("Archive integrity metadata is missing.");
+      await archives.updateEntity({
+        partitionKey: message.ownerId, rowKey: message.archiveId, Status: "completed",
+        BlobName: `archives/${message.archiveId}.zip`, CompletedAt: new Date().toISOString(),
+        ...(record.Mode === "anonymization" ? { BlobEtag: uploaded.etag } : {}),
+        ExpiresAt: new Date(Date.now() + Number(process.env.ARCHIVE_RETENTION_HOURS ?? 24) * 60 * 60 * 1000).toISOString(),
+        IncludedFileCount: uploadNames.length
+      }, "Merge");
+    } catch (error) {
+      for (const stream of sourceStreams) stream.destroy();
+      zip.destroy();
+      await uploadPromise.catch(() => undefined);
+      await archiveBlob.deleteIfExists();
+      throw error;
     }
-    await zip.finalize();
-    await uploadPromise;
-    await archives.updateEntity({
-      partitionKey: message.ownerId, rowKey: message.archiveId, Status: "completed",
-      BlobName: `archives/${message.archiveId}.zip`, CompletedAt: new Date().toISOString(),
-      ExpiresAt: new Date(Date.now() + Number(process.env.ARCHIVE_RETENTION_HOURS ?? 24) * 60 * 60 * 1000).toISOString(),
-      IncludedFileCount: uploadNames.length
-    }, "Merge");
   } catch (error) {
     await archives.updateEntity({
       partitionKey: message.ownerId, rowKey: message.archiveId, Status: "failed",
-      Error: error instanceof Error ? error.message.slice(0, 500) : "Archive generation failed.",
+      Error: record.Mode === "anonymization" ? "Generarea arhivei anonimizate a eșuat." :
+        error instanceof Error ? error.message.slice(0, 500) : "Archive generation failed.",
       CompletedAt: new Date().toISOString()
     }, "Merge");
+    if (record.Mode === "anonymization") throw new Error("PII archive generation failed.");
     throw error;
   }
   context.log(`Archive ${message.archiveId} is ready.`);
