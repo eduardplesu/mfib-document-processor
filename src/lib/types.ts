@@ -1,6 +1,6 @@
 export type JobStatus = "uploading" | "queued" | "processing" | "completed" | "review" | "failed";
 export type DocumentStatus = "uploading" | "queued" | "processing" | "completed" | "review" | "failed";
-export type OutputFormat = "layout.json" | "tables.xlsx" | "content.md" | "manifest.json";
+export type OutputFormat = "content.md";
 
 export interface JobRecord {
   jobId: string;

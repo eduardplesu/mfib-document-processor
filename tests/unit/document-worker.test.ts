@@ -45,8 +45,7 @@ vi.mock("@azure/storage-queue", () => ({
   QueueClient: vi.fn().mockImplementation(() => ({ sendMessage: mocks.sendMessage }))
 }));
 
-vi.mock("archiver", () => ({ default: vi.fn() }));
-vi.mock("../../packages/shared/src/excel.js", () => ({ createWorkbook: vi.fn() }));
+vi.mock("archiver", () => ({ ZipArchive: class {} }));
 
 async function* entities<T>(...items: T[]) {
   yield* items;

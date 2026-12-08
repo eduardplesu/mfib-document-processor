@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
-import archiver from "archiver";
+import { ZipArchive } from "archiver";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { ensureStorage, getArchiveQueue, getArchivesTable, getBlobService } from "@/lib/azure";
@@ -9,7 +9,7 @@ import { config } from "@/lib/config";
 import { getOwnedDocument } from "@/lib/ownership";
 
 export const runtime = "nodejs";
-const schema = z.object({ documentIds: z.array(z.string().uuid()).min(1).max(100) });
+const schema = z.object({ documentIds: z.array(z.guid()).min(1).max(100) });
 
 export async function POST(request: NextRequest) {
   const user = getUser(request);
@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
 
     if (documentList.length <= 25) {
       const container = getBlobService().getContainerClient(config.outputsContainer);
-      const zip = archiver("zip", { zlib: { level: 6 } });
+      const zip = new ZipArchive({ zlib: { level: 6 } });
       const archiveBlob = container.getBlockBlobClient(`archives/${archiveId}.zip`);
       const uploadPromise = archiveBlob.uploadStream(zip, 4 * 1024 * 1024, 4, {
         blobHTTPHeaders: { blobContentType: "application/zip" }

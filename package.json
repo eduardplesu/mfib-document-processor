@@ -16,21 +16,31 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
+  "overrides": {
+    "cross-spawn": "7.1.1",
+    "fast-xml-parser": "5.12.1",
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.10"
+    },
+    "readdir-glob": {
+      "minimatch": "11.0.10"
+    },
+    "postcss": "8.5.34"
+  },
   "dependencies": {
     "@azure/data-tables": "^13.3.0",
     "@azure/identity": "^4.5.0",
     "@azure/storage-blob": "^12.26.0",
     "@azure/storage-queue": "^12.25.0",
-    "archiver": "^7.0.1",
-    "exceljs": "^4.4.0",
+    "archiver": "8.0.0",
     "next": "^15.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "zod": "^3.24.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "@types/archiver": "^6.0.2",
+    "@types/archiver": "8.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "eslint": "^9.17.0",

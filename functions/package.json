@@ -15,8 +15,7 @@
     "@azure/storage-blob": "^12.26.0",
     "@azure/storage-queue": "^12.25.0",
     "@azure/data-tables": "^13.3.0",
-    "archiver": "^7.0.1",
-    "exceljs": "^4.4.0"
+    "archiver": "8.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

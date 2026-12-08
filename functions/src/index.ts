@@ -3,9 +3,8 @@ import { DefaultAzureCredential } from "@azure/identity";
 import { TableClient } from "@azure/data-tables";
 import { BlobServiceClient } from "@azure/storage-blob";
 import { QueueClient } from "@azure/storage-queue";
-import archiver from "archiver";
+import { ZipArchive } from "archiver";
 import { Readable } from "node:stream";
-import { createWorkbook } from "../../packages/shared/src/excel.js";
 import { resultBlobName } from "./result-blob.js";
 
 const apiVersion = process.env.DOCUMENT_INTELLIGENCE_API_VERSION ?? "2024-11-30";
@@ -420,7 +419,7 @@ async function generateArchive(message: { archiveId: string; ownerId: string }, 
   try {
     const docs = JSON.parse(String(record.DocumentIds)) as Array<{ documentId: string; jobId: string; originalName: string; outputs: string[] }>;
     const container = blobs.getContainerClient(process.env.OUTPUTS_CONTAINER ?? "outputs");
-    const zip = archiver("zip", { zlib: { level: 6 } });
+    const zip = new ZipArchive({ zlib: { level: 6 } });
     const archiveBlob = container.getBlockBlobClient(`archives/${message.archiveId}.zip`);
     const uploadPromise = archiveBlob.uploadStream(zip, 4 * 1024 * 1024, 4, {
       blobHTTPHeaders: { blobContentType: "application/zip" }

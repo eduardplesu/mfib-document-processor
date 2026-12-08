@@ -44,7 +44,7 @@ flowchart LR
   Queue --> Worker[Azure Functions Y1 Serverless Worker]
   Worker -->|Managed Identity| AI
   AI -->|Managed Identity| Blob
-  App -->|tables.xlsx & content.md / ZIP| Browser
+  App -->|content.md / ZIP| Browser
   App -. telemetrie .-> Insights[Application Insights]
   Worker -. telemetrie .-> Insights
 ```
