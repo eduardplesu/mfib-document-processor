@@ -88,7 +88,7 @@ async function validateText(
 ) {
   const identity = scope(job, doc);
   const serviceSpans = await detectWithStoredChunks({
-    container, prefix, endpoint: deps.endpoint, text, categories: settings.categories,
+    container, prefix, endpoint: deps.endpoint, text,
     confidenceThreshold: settings.confidenceThreshold, getAccessToken: deps.getAccessToken, checkActive,
     cacheScope: {
       ownerId: identity.ownerId, tenantId: identity.tenantId, documentId: identity.documentId,
@@ -97,7 +97,8 @@ async function validateText(
     }
   });
   return deduplicateSpans([
-    ...serviceSpans, ...detectCustomPii(text, settings.categories, settings.customIdentifiers)
+    ...serviceSpans,
+    ...detectCustomPii(text, settings.customIdentifiers.length ? ["Custom"] : [], settings.customIdentifiers)
   ]);
 }
 
@@ -157,8 +158,8 @@ export async function beginPiiExport(
   const container = deps.blobs.getContainerClient(process.env.RESULTS_CONTAINER ?? "results");
   const artifact = await readReview(container, job, doc);
   assertReviewComplete(artifact.layout, artifact.detections);
-  if ((settings.requireManualReview || doc.OcrQualityWarning === true ||
-       artifact.detections.some((item) => item.reviewRequired)) && doc.HumanReviewCompleted !== true) {
+  if ((settings.requireManualReview || artifact.detections.some((item) => item.reviewRequired)) &&
+      doc.HumanReviewCompleted !== true) {
     throw new PiiNeedsReviewError("HUMAN_REVIEW_REQUIRED");
   }
   const prefix = attemptPrefix(job, doc);
@@ -347,7 +348,8 @@ export async function finishPiiValidation(
   }
   if (settings.exportReport) {
     const report = buildRedactionReport({
-      jobId: identity.jobId, documentId: identity.documentId, categories: settings.categories,
+      jobId: identity.jobId, documentId: identity.documentId,
+      categories: [...new Set(review.detections.map((detection) => detection.category))],
       detections: review.detections, humanReviewCompleted: doc.HumanReviewCompleted === true,
       technicalValidationPassed: true, warnings: []
     });

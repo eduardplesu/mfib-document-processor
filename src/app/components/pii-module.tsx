@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { piiProfiles, piiSettingsSchema, type PiiSettings } from "@/lib/pii/settings";
-import { piiCategories, type PiiCategory } from "@/lib/pii/types";
+import { defaultPiiSettings, piiSettingsSchema, type PiiSettings } from "@/lib/pii/settings";
 import { PiiReview } from "./pii-review";
-import { categoryLabels, type PiiDocument } from "./pii-ui";
+import type { PiiDocument } from "./pii-ui";
 
 type UploadIntent = {
   jobId: string; fingerprint: string; uploadExpiresAt: string;
@@ -12,18 +11,6 @@ type UploadIntent = {
 };
 type Archive = { archiveId: string; status: string; downloadUrl?: string };
 
-const categorySupport: Record<PiiCategory, string> = {
-  Person: "Azure Language; etichete de act de identitate doar ca fallback",
-  CNP: "Azure Language; regulă locală cu sumă de control ca fallback",
-  Address: "Azure Language", PhoneNumber: "Azure Language; reguli locale ca fallback",
-  Email: "Azure Language; reguli locale ca fallback",
-  IBAN: "Azure Language; verificare locală a formatului/checksum",
-  DateOfBirth: "Azure Language; reguli locale ca fallback contextual",
-  DocumentExpiry: "Azure Language", IdentityCard: "Reguli locale pe baza contextului",
-  Passport: "Azure Language; reguli locale ca fallback contextual",
-  VehicleRegistration: "Azure Language; reguli locale ca fallback pentru formate românești",
-  Custom: "Căutare literală, fără expresii regulate"
-};
 const stageLabels: Record<string, string> = {
   uploading: "Documente încărcate", queued: "În așteptare", extracting: "Extragere text",
   detecting: "Detectare date personale", awaiting_review: "Necesită verificare",
@@ -43,9 +30,8 @@ export function PiiModule(props: {
   sessionError: string;
 }) {
   const [settings, setSettings] = useState<PiiSettings>(() => ({
-    ...piiProfiles.personal.settings, categories: [...piiProfiles.personal.settings.categories]
+    ...defaultPiiSettings, categories: [...defaultPiiSettings.categories]
   }));
-  const [profile, setProfile] = useState("personal");
   const [identifiers, setIdentifiers] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [intent, setIntent] = useState<UploadIntent | null>(null);
@@ -79,22 +65,8 @@ export function PiiModule(props: {
     return () => clearInterval(timer);
   }, [archive]);
 
-  function applyProfile(value: string) {
-    setProfile(value);
-    const preset = piiProfiles[value];
-    if (preset) {
-      setSettings({ ...preset.settings, categories: [...preset.settings.categories], customIdentifiers: [] });
-      setIdentifiers("");
-    }
-  }
-
   function update(patch: Partial<PiiSettings>) {
-    setProfile("custom");
     setSettings((current) => ({ ...current, ...patch }));
-  }
-
-  function toggleCategory(category: PiiCategory, checked: boolean) {
-    update({ categories: checked ? [...settings.categories, category] : settings.categories.filter((item) => item !== category) });
   }
 
   async function upload() {
@@ -239,49 +211,38 @@ export function PiiModule(props: {
       </div>)}
     </section>
     <fieldset className="pii-settings" disabled={!props.enabled || busy || !!intent}>
-      <legend>Configurarea anonimizării</legend>
-      <label>Profil
-        <select value={profile} onChange={(event) => applyProfile(event.target.value)}>
-          {Object.entries(piiProfiles).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
-          <option value="custom">Profil personalizat</option>
-        </select>
-      </label>
-      <div className="pii-categories">
-        {piiCategories.map((item) => <label key={item} className="pii-category">
-          <input type="checkbox" checked={settings.categories.includes(item)}
-            onChange={(event) => toggleCategory(item, event.target.checked)} />
-          <span>{categoryLabels[item]}<small>{categorySupport[item]}</small></span>
-        </label>)}
-      </div>
-      {settings.categories.includes("Custom") && <label>Identificatori suplimentari, câte unul pe rând
+      <legend>Anonimizare automată cu Azure Language</legend>
+      <p className="intro">Toate categoriile PII disponibile în model sunt analizate implicit. Detecțiile mapate sigur sunt aprobate automat; numai excepțiile necesită verificare.</p>
+      <details>
+        <summary>Opțiuni avansate</summary>
+        <label>Identificatori suplimentari, câte unul pe rând
         <textarea value={identifiers} maxLength={3225} rows={3}
-          onChange={(event) => { setProfile("custom"); setIdentifiers(event.target.value); }} />
-      </label>}
-      <p className="intro">Detectarea automată a semnăturilor, fotografiilor și a informațiilor contextuale cu modelul generativ nu este disponibilă; marchează manual zonele vizuale sensibile.</p>
-      <div className="pii-settings-row">
-        <label>Prag de încredere: {Math.round(settings.confidenceThreshold * 100)}%
-          <input type="range" min="0" max="1" step="0.05" value={settings.confidenceThreshold}
-            onChange={(event) => update({ confidenceThreshold: Number(event.target.value) })} />
+          onChange={(event) => setIdentifiers(event.target.value)} />
         </label>
-        <label><input type="checkbox" checked={settings.requireManualReview}
-          onChange={(event) => update({ requireManualReview: event.target.checked })} /> Verificare manuală înainte de export</label>
-      </div>
-      <p className="intro">Detecțiile incerte și problemele OCR necesită verificare chiar dacă această opțiune este dezactivată.</p>
-      <div className="pii-settings-row">
-        <label><input type="checkbox" checked={settings.exportPdf}
-          onChange={(event) => update({ exportPdf: event.target.checked })} /> PDF redactat — păstrarea aspectului original</label>
-        <label><input type="checkbox" checked={settings.exportMarkdown}
-          onChange={(event) => update({ exportMarkdown: event.target.checked })} /> Markdown anonimizat</label>
-        <label><input type="checkbox" checked={settings.exportReport}
-          onChange={(event) => update({ exportReport: event.target.checked })} /> Raport de anonimizare</label>
-      </div>
-      {settings.exportMarkdown && <label>Înlocuire în Markdown
-        <select value={settings.replacementStrategy}
-          onChange={(event) => update({ replacementStrategy: event.target.value as PiiSettings["replacementStrategy"] })}>
-          <option value="redact">Redactare</option><option value="pseudonymize">Pseudonimizare în lot</option>
-        </select>
-        <small>Pseudonimizarea nu este echivalentă cu anonimizarea ireversibilă.</small>
-      </label>}
+        <div className="pii-settings-row">
+          <label>Prag pentru atenție manuală: {Math.round(settings.confidenceThreshold * 100)}%
+            <input type="range" min="0" max="1" step="0.05" value={settings.confidenceThreshold}
+              onChange={(event) => update({ confidenceThreshold: Number(event.target.value) })} />
+          </label>
+          <label><input type="checkbox" checked={settings.requireManualReview}
+            onChange={(event) => update({ requireManualReview: event.target.checked })} /> Verificare manuală completă</label>
+        </div>
+        <div className="pii-settings-row">
+          <label><input type="checkbox" checked={settings.exportPdf}
+            onChange={(event) => update({ exportPdf: event.target.checked })} /> PDF redactat</label>
+          <label><input type="checkbox" checked={settings.exportMarkdown}
+            onChange={(event) => update({ exportMarkdown: event.target.checked })} /> Markdown anonimizat</label>
+          <label><input type="checkbox" checked={settings.exportReport}
+            onChange={(event) => update({ exportReport: event.target.checked })} /> Raport de anonimizare</label>
+        </div>
+        {settings.exportMarkdown && <label>Înlocuire în Markdown
+          <select value={settings.replacementStrategy}
+            onChange={(event) => update({ replacementStrategy: event.target.value as PiiSettings["replacementStrategy"] })}>
+            <option value="redact">Redactare</option><option value="pseudonymize">Pseudonimizare în lot</option>
+          </select>
+          <small>Pseudonimizarea nu este echivalentă cu anonimizarea ireversibilă.</small>
+        </label>}
+      </details>
     </fieldset>
     <section className="upload">
       <strong>Selectează documentele de anonimizat</strong>

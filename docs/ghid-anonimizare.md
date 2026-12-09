@@ -7,29 +7,28 @@ execuție. Detectarea automată poate omite informații: verificați fiecare rez
 
 ## Încărcare și configurare
 
-1. Selectați **Anonimizare documente** și alegeți un profil: date cu caracter
-   personal, publicare, pregătire pentru analiză AI, audit financiar sau profil
-   personalizat.
-2. Selectați categoriile necesare. Interfața indică dacă se utilizează Azure
-   Language sau reguli locale. Identificatorii suplimentari sunt căutați literal,
-   nu ca expresii regulate.
-3. Alegeți **PDF redactat**, **Markdown anonimizat** sau ambele. Raportul este
-   opțional și nu poate fi singurul format selectat. Verificarea manuală este
-   activată implicit.
-4. Încărcați fișiere PDF, JPG, PNG sau TIFF și porniți anonimizarea. Limita
+1. Selectați **Anonimizare documente**. Azure Language detectează automat limba
+   și analizează toate categoriile PII predefinite; nu trebuie să selectați
+   manual CNP, nume, telefon, adrese sau alte tipuri cunoscute de serviciu.
+2. Dacă este necesar, deschideți **Opțiuni avansate** pentru pragul de atenție
+   manuală, verificare manuală completă, identificatori literali suplimentari
+   sau formatele PDF/Markdown.
+3. Încărcați fișiere PDF, JPG, PNG sau TIFF și porniți anonimizarea. Limita
    implicită este de 10 pagini pe document. Fișierele prea mari sau invalide pot
    fi respinse.
 
-Chiar dacă dezactivați verificarea manuală, detecțiile incerte și problemele OCR
-trimit documentul la verificare. Semnăturile și fotografiile nu sunt detectate
-automat și trebuie marcate manual.
+Detecțiile sigure și mapate sunt aprobate automat. Detecțiile incerte și
+problemele OCR trimit documentul la verificare. Semnăturile și fotografiile nu
+sunt detectate automat și trebuie marcate manual.
 
 ## Verificare și redactare
 
-1. Deschideți **Verifică** pentru un document care necesită atenție.
-2. Navigați între pagini și folosiți zoomul, filtrele și lista detecțiilor.
-   Alegeți **Aprobă** sau **Respinge** pentru fiecare propunere și verificați
-   avertizările de calitate OCR.
+1. Deschideți **Verifică** numai dacă documentul necesită atenție.
+2. Preview-ul arată implicit măștile negre. Folosiți **Arată zonele de
+   detectare** pentru corectarea excepțiilor; lista este filtrată implicit la
+   acestea. Butonul **Arată toate** afișează și entitățile aprobate automat.
+   Alegeți **Aprobă** sau **Respinge** pentru excepții și verificați avertizările
+   de calitate OCR.
 3. Pentru informații nedetectate, selectați **Desenează o zonă manuală** și
    trasați dreptunghiul pe pagină; coordonatele pot fi introduse și procentual.
    O zonă selectată poate fi extinsă. Detecțiile automate nu pot fi micșorate

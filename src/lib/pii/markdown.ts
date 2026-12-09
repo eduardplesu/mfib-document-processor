@@ -1,9 +1,9 @@
 import { createHmac, randomBytes } from "node:crypto";
 import type { DocumentLayout } from "./layout";
 import { polygonBounds, type NormalizedBounds } from "./geometry";
-import type { PiiCategory, PiiDetection } from "./types";
+import type { PiiDetection } from "./types";
 
-const categoryMarkers: Record<PiiCategory, string> = {
+const categoryMarkers: Record<string, string> = {
   Person: "PERSON",
   CNP: "CNP",
   Address: "ADDRESS",
@@ -17,6 +17,14 @@ const categoryMarkers: Record<PiiCategory, string> = {
   VehicleRegistration: "VEHICLE",
   Custom: "SENSITIVE"
 };
+
+function markerForCategory(category: string): string {
+  const configured = categoryMarkers[category];
+  if (configured) return configured;
+  const normalized = category.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase();
+  return normalized || "SENSITIVE";
+}
 
 export interface BatchPseudonymState {
   version: 1;
@@ -51,7 +59,7 @@ export class BatchPseudonyms {
       for (const [key, value] of state.mappings) {
         const label = /^\[([A-Z_]+)_(\d{3,})\]$/.exec(value);
         const index = Number(label?.[2]);
-        if (!/^[a-f0-9]{64}$/.test(key) || !label || !Object.values(categoryMarkers).includes(label[1]) ||
+        if (!/^[a-f0-9]{64}$/.test(key) || !label || !/^[A-Z][A-Z0-9_]{0,63}$/.test(label[1]) ||
             !Number.isSafeInteger(index) || index < 1 || this.mappings.has(key) || labels.has(value)) {
           throw new Error("Stored pseudonym mapping is invalid.");
         }
@@ -60,7 +68,7 @@ export class BatchPseudonyms {
         maximums.set(label[1], Math.max(maximums.get(label[1]) ?? 0, index));
       }
       for (const [marker, count] of state.counters) {
-        if (!Object.values(categoryMarkers).includes(marker) || !Number.isSafeInteger(count) || count < 0 ||
+        if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(marker) || !Number.isSafeInteger(count) || count < 0 ||
             this.counters.has(marker)) {
           throw new Error("Stored pseudonym counters are invalid.");
         }
@@ -75,8 +83,8 @@ export class BatchPseudonyms {
     }
   }
 
-  replacement(category: PiiCategory, value: string): string {
-    const marker = categoryMarkers[category];
+  replacement(category: string, value: string): string {
+    const marker = markerForCategory(category);
     const normalized = value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLocaleLowerCase("ro-RO");
     if (!normalized) throw new Error("Cannot pseudonymize an empty value.");
     const key = createHmac("sha256", Buffer.from(this.salt, "hex"))
@@ -104,7 +112,7 @@ export class BatchPseudonyms {
   }
 }
 
-type Range = { start: number; end: number; category: PiiCategory };
+type Range = { start: number; end: number; category: string };
 
 function intersects(first: NormalizedBounds, second: NormalizedBounds): boolean {
   return first.left < second.right && second.left < first.right &&
@@ -172,7 +180,7 @@ export function sanitizeMarkdown(
     originalValues.push(value);
     result += layout.content.slice(offset, range.start);
     result += options.strategy === "redact"
-      ? `[${categoryMarkers[range.category]}_REDACTED]`
+      ? `[${markerForCategory(range.category)}_REDACTED]`
       : options.pseudonyms!.replacement(range.category, value);
     offset = range.end;
   }

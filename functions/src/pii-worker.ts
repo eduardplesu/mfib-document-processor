@@ -8,6 +8,7 @@ import { detectCustomPii } from "../../src/lib/pii/custom-rules";
 import { inspectSourceDocument } from "../../src/lib/pii/inspect-source";
 import { mapPiiToLayout, normalizeContentUnderstandingLayout, type DocumentLayout } from "../../src/lib/pii/layout";
 import { hasActivePiiLease, piiLeaseDurationMs, PiiWorkStoppedError } from "../../src/lib/pii/lease";
+import { renderPagePreview } from "../../src/lib/pii/preview";
 import { piiArtifactPrefix, type PiiReviewArtifact } from "../../src/lib/pii/records";
 import { piiSettingsSchema, type PiiSettings } from "../../src/lib/pii/settings";
 import { deduplicateSpans } from "../../src/lib/pii/types";
@@ -59,6 +60,18 @@ async function writeOnce(container: ContainerClient, name: string, value: unknow
   }
 }
 
+async function writePreviewOnce(container: ContainerClient, name: string, bytes: Buffer): Promise<void> {
+  const blob = container.getBlockBlobClient(name);
+  try {
+    await blob.uploadData(bytes, {
+      blobHTTPHeaders: { blobContentType: "image/png" },
+      conditions: { ifNoneMatch: "*" }
+    });
+  } catch (error) {
+    if (!isConflict(error)) throw error;
+  }
+}
+
 async function readJson(container: ContainerClient, name: string): Promise<unknown> {
   return JSON.parse((await container.getBlobClient(name).downloadToBuffer()).toString("utf8")) as unknown;
 }
@@ -78,7 +91,12 @@ async function failDocument(deps: PiiWorkerDependencies, doc: Entity, warning: s
   }, "Merge", { etag: doc.etag });
 }
 
-async function startExtraction(deps: PiiWorkerDependencies, job: Entity, doc: Entity): Promise<void> {
+async function startExtraction(
+  deps: PiiWorkerDependencies,
+  job: Entity,
+  doc: Entity,
+  checkActive: () => Promise<void>
+): Promise<void> {
   const jobId = String(job.JobId);
   const documentId = String(doc.DocumentId);
   const prefix = piiArtifactPrefix(jobId, documentId);
@@ -100,6 +118,13 @@ async function startExtraction(deps: PiiWorkerDependencies, job: Entity, doc: En
     SourceSha256: sha256, PageCount: inspected.pageCount,
     OcrStartedAt: new Date().toISOString(), ArtifactPrefix: prefix
   }, "Merge", { etag: doc.etag });
+  const previews = resultContainer(deps);
+  for (let pageNumber = 1; pageNumber <= inspected.pageCount; pageNumber++) {
+    await checkActive();
+    const name = `${prefix}preview-${pageNumber}.png`;
+    if (await previews.getBlobClient(name).exists()) continue;
+    await writePreviewOnce(previews, name, await renderPagePreview(bytes, pageNumber));
+  }
   try {
     const operation = await submitLayoutAnalysis(bytes, {
       endpoint: deps.endpoint, getAccessToken: deps.getAccessToken
@@ -165,7 +190,7 @@ async function detect(
   const prefix = piiArtifactPrefix(jobId, documentId);
   const layout = readStoredLayout(await readJson(container, `${prefix}layout.json`), documentId);
   const spans = await detectWithStoredChunks({
-    container, prefix, endpoint: deps.endpoint, text: layout.content, categories: settings.categories,
+    container, prefix, endpoint: deps.endpoint, text: layout.content,
     confidenceThreshold: settings.confidenceThreshold, getAccessToken: deps.getAccessToken, checkActive,
     cacheScope: {
       ownerId: String(job.OwnerId), tenantId: String(job.TenantId), documentId,
@@ -173,15 +198,20 @@ async function detect(
     },
   });
   const combined = deduplicateSpans([
-    ...spans, ...detectCustomPii(layout.content, settings.categories, settings.customIdentifiers)
+    ...spans,
+    ...detectCustomPii(layout.content, settings.customIdentifiers.length ? ["Custom"] : [], settings.customIdentifiers)
   ]);
   let detections = mapPiiToLayout(layout, combined);
   const hasQualityWarnings = layout.hasWarnings || !layout.content.trim() || layout.pages.some((page) =>
     !page.reliable || page.words.length === 0 || page.words.some((word) => word.confidence !== undefined && word.confidence < 0.75)
   );
-  const requiresReview = settings.requireManualReview || !!hasQualityWarnings ||
-    detections.some((item) => item.reviewRequired || item.mappingStatus !== "mapped");
-  if (!requiresReview) detections = detections.map((item) => ({ ...item, status: "approved" }));
+  detections = detections.map((item) => ({
+    ...item,
+    status: settings.requireManualReview || item.reviewRequired || item.mappingStatus !== "mapped"
+      ? "pending" : "approved"
+  }));
+  const requiresReview = detections.some((item) => item.status === "pending") ||
+    (hasQualityWarnings && detections.length === 0);
   await checkActive();
   const artifact: PiiReviewArtifact = {
     version: 1, jobId, ownerId: String(job.OwnerId), tenantId: String(job.TenantId),
@@ -268,7 +298,7 @@ export async function processPiiJob(deps: PiiWorkerDependencies, candidate: Enti
     for (const doc of documents) {
       try {
         await checkActive();
-        if (doc.Status === "queued" && !doc.Stage) await startExtraction(deps, job, doc);
+        if (doc.Status === "queued" && !doc.Stage) await startExtraction(deps, job, doc, checkActive);
         else if (doc.Status === "processing" && doc.Stage === "extracting") await finishExtraction(deps, job, doc);
         else if (doc.Status === "processing" && doc.Stage === "detecting") await detect(deps, job, doc, settings, checkActive);
         else if (["queued", "processing"].includes(String(doc.Status)) && doc.Stage === "redacting") {

@@ -126,6 +126,14 @@ describe("PII review API authorization and concurrency", () => {
     expect(mocks.sent).toHaveLength(0);
   });
 
+  it("serves service-native Azure entity categories without dropping them", async () => {
+    (mocks.artifact.detections as Array<{ category: string }>)[0].category = "Organization";
+    const response = await GET(new NextRequest(`https://example.test/api/pii/documents/${documentId}`), context);
+    expect(response.status).toBe(200);
+    const payload = await response.json() as { detections: Array<{ category: string }> };
+    expect(payload.detections[0].category).toBe("Organization");
+  });
+
   it("requires a current ETag and releases the blob lease after conflicts", async () => {
     expect((await PATCH(patch(), context)).status).toBe(428);
     expect((await PATCH(patch("*"), context)).status).toBe(428);

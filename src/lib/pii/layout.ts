@@ -202,11 +202,13 @@ export function mapPiiToLayout(layout: DocumentLayout, spans: readonly PiiSpan[]
     for (const { page, words } of byPage) {
       const wordPolygons = words.flatMap((word) => word.polygon ? [word.polygon] : []);
       const polygons = mergeLinePolygons(wordPolygons);
+      const hasLowConfidenceWords = words.some((word) =>
+        word.confidence !== undefined && word.confidence < 0.75);
       detections.push({
         id: randomUUID(), documentId: layout.documentId, pageNumber: page.pageNumber,
         ...span, polygons,
         mappingStatus: uncovered || !page.reliable || wordPolygons.length !== words.length ? "unmapped" : "mapped",
-        reviewRequired: span.reviewRequired || uncovered || !page.reliable ||
+        reviewRequired: span.reviewRequired || hasLowConfidenceWords || uncovered || !page.reliable ||
           wordPolygons.length !== words.length || !!layout.hasWarnings,
         status: "pending"
       });

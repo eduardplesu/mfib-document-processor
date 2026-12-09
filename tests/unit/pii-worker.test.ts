@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   inspect: vi.fn(),
   detect: vi.fn(),
+  renderPreview: vi.fn(),
   beginExport: vi.fn(),
   finishValidation: vi.fn()
 }));
@@ -73,6 +74,7 @@ vi.mock("../../src/lib/pii/content-understanding", async (importOriginal) => {
 });
 vi.mock("../../src/lib/pii/inspect-source", () => ({ inspectSourceDocument: mocks.inspect }));
 vi.mock("../../functions/src/pii-language-cache", () => ({ detectWithStoredChunks: mocks.detect }));
+vi.mock("../../src/lib/pii/preview", () => ({ renderPagePreview: mocks.renderPreview }));
 vi.mock("../../functions/src/pii-export", () => ({
   beginPiiExport: mocks.beginExport,
   finishPiiValidation: mocks.finishValidation,
@@ -128,7 +130,7 @@ describe("PII worker coordination", () => {
     mocks.jobs.set(jobKey, {
       partitionKey: "owner", rowKey: `user-1:${jobId}`, etag: "1",
       JobId: jobId, OwnerId: "user-1", TenantId: "tenant-1", Mode: "anonymization", Status: "queued",
-      PiiSettings: JSON.stringify(piiSettingsSchema.parse({ categories: ["Email"] }))
+      PiiSettings: JSON.stringify(piiSettingsSchema.parse({ categories: ["Email"], requireManualReview: true }))
     });
     const source = Buffer.from("synthetic-document");
     const blobName = `incoming/${jobId}/${documentId}/source.pdf`;
@@ -139,6 +141,7 @@ describe("PII worker coordination", () => {
     });
     mocks.blobs.set(`incoming:${blobName}`, source);
     mocks.inspect.mockResolvedValue({ pageCount: 1 });
+    mocks.renderPreview.mockResolvedValue(Buffer.from("preview"));
     mocks.submit.mockResolvedValue(operation);
     mocks.remove.mockResolvedValue(undefined);
     mocks.read.mockResolvedValue({ status: "running" });
@@ -164,6 +167,22 @@ describe("PII worker coordination", () => {
     expect(artifact).toBeDefined();
     expect(JSON.parse(artifact!.toString()).detections[0]).toMatchObject({ category: "Email", status: "pending" });
     expect(mocks.remove).toHaveBeenCalledOnce();
+    expect(mocks.blobs.get(`results:${jobId}/${documentId}/pii/preview-1.png`)?.toString()).toBe("preview");
+  });
+
+  it("auto-approves reliable Azure detections and sends only exceptions to review", async () => {
+    mocks.jobs.set(jobKey, {
+      ...job(),
+      PiiSettings: JSON.stringify(piiSettingsSchema.parse({ categories: ["Email"], requireManualReview: false }))
+    });
+    await processPiiJob(deps, job(), context);
+    await processPiiJob(deps, job(), context);
+    mocks.read.mockResolvedValueOnce({ status: "succeeded", payload: layoutResult });
+    await processPiiJob(deps, job(), context);
+    await processPiiJob(deps, job(), context);
+    expect(doc()).toMatchObject({ Status: "queued", Stage: "redacting", DetectionCount: 1 });
+    const artifact = mocks.blobs.get(`results:${jobId}/${documentId}/pii/review.json`);
+    expect(JSON.parse(artifact!.toString()).detections[0].status).toBe("approved");
   });
 
   it("waits for an in-flight OCR submission before cancelling and deletes its recorded result", async () => {

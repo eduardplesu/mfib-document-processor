@@ -6,6 +6,7 @@ import { ensureStorage, getBlobService } from "@/lib/azure";
 import { config } from "@/lib/config";
 import { getOwnedDocument } from "@/lib/ownership";
 import { renderPagePreview } from "@/lib/pii/preview";
+import { piiArtifactPrefix } from "@/lib/pii/records";
 import { readReviewArtifact, safePiiError } from "@/lib/pii/server";
 
 export const runtime = "nodejs";
@@ -31,6 +32,16 @@ export async function GET(request: NextRequest, { params }: Context) {
     const page = artifact.layout.pages[pageNumber - 1];
     if (!page) return Response.json({ error: "Pagina nu a fost găsită." }, { status: 404 });
     const sanitized = request.nextUrl.searchParams.get("sanitized") === "1";
+    if (!sanitized) {
+      const cached = getBlobService().getContainerClient(config.resultsContainer)
+        .getBlobClient(`${piiArtifactPrefix(document.jobId, documentId)}preview-${pageNumber}.png`);
+      if (await cached.exists()) {
+        return new Response(new Uint8Array(await cached.downloadToBuffer()), {
+          headers: { "content-type": "image/png", "cache-control": "private, max-age=86400",
+            "x-content-type-options": "nosniff" }
+        });
+      }
+    }
     let bytes: Buffer;
     if (sanitized) {
       if (document.status !== "completed" || !document.technicalValidationPassed || !document.outputs?.includes("redacted.pdf")) {

@@ -83,7 +83,7 @@ describe("Azure Language PII", () => {
         analysisInput: { documents: Array<{ id: string; text: string; language: string }> };
       };
       expect(request.parameters.stringIndexType).toBe("Utf16CodeUnit");
-      expect(request.parameters.piiCategories).toEqual(["Email"]);
+      expect(request.parameters.piiCategories).toEqual(["All"]);
       expect(request.analysisInput.documents.length).toBeLessThanOrEqual(5);
       return Response.json({
         kind: "PiiEntityRecognitionResults",
@@ -109,7 +109,7 @@ describe("Azure Language PII", () => {
       sourceSha256: "a".repeat(64), analyzerVersion: "layout-v1"
     };
     const spans = await detectLanguagePii({
-      endpoint: "https://example.cognitiveservices.azure.com", text, categories: ["Email"],
+      endpoint: "https://example.cognitiveservices.azure.com", text, language: "ro",
       getAccessToken: async () => "fake-token", fetchImpl, onChunkComplete, onBatchStart, onBatchComplete, cacheScope
     });
     expect(fetchImpl).toHaveBeenCalledOnce();
@@ -122,12 +122,12 @@ describe("Azure Language PII", () => {
     const cachedChunks = new Map(onChunkComplete.mock.calls.map(([key, , value]) => [key, value]));
     fetchImpl.mockClear();
     await detectLanguagePii({
-      endpoint: "https://example.cognitiveservices.azure.com", text, categories: ["Email"],
+      endpoint: "https://example.cognitiveservices.azure.com", text, language: "ro",
       getAccessToken: async () => "fake-token", fetchImpl, cachedChunks, cacheScope
     });
     expect(fetchImpl).not.toHaveBeenCalled();
     await detectLanguagePii({
-      endpoint: "https://example.cognitiveservices.azure.com", text, categories: ["Email"],
+      endpoint: "https://example.cognitiveservices.azure.com", text, language: "ro",
       getAccessToken: async () => "fake-token", fetchImpl, cachedChunks,
       cacheScope: { ...cacheScope, tenantId: "tenant-2" }
     });
@@ -138,7 +138,7 @@ describe("Azure Language PII", () => {
     const base = {
       endpoint: "https://example.cognitiveservices.azure.com",
       text: "😀 test@example.invalid",
-      categories: ["Email"] as const,
+      language: "ro",
       getAccessToken: async () => "fake-token"
     };
     const incomplete = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
@@ -163,7 +163,7 @@ describe("Azure Language PII", () => {
     const text = "Pașaport YB4729105, valabil până la 21.06.2029.";
     const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
       const request = JSON.parse(String(init?.body)) as { parameters: { piiCategories: string[] } };
-      expect(request.parameters.piiCategories).toEqual(["ExpirationDate", "PassportNumber"]);
+      expect(request.parameters.piiCategories).toEqual(["All"]);
       return Response.json({
         kind: "PiiEntityRecognitionResults",
         results: {
@@ -181,19 +181,61 @@ describe("Azure Language PII", () => {
       });
     });
     const spans = await detectLanguagePii({
-      endpoint: "https://example.cognitiveservices.azure.com", text,
-      categories: ["DocumentExpiry", "Passport"], getAccessToken: async () => "fake-token", fetchImpl
+      endpoint: "https://example.cognitiveservices.azure.com", text, language: "ro",
+      getAccessToken: async () => "fake-token", fetchImpl
     });
     expect(spans.map((span) => [span.category, text.slice(span.offset, span.offset + span.length)])).toEqual([
-      ["Passport", "YB4729105"], ["DocumentExpiry", "21.06.2029"]
+      ["PassportNumber", "YB4729105"], ["ExpirationDate", "21.06.2029"]
     ]);
+  });
+
+  it("detects the language before requesting all PII categories and preserves new entity types", async () => {
+    const text = "Ministerul Fericirii și Ideilor Bune";
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+      const request = JSON.parse(String(init?.body)) as {
+        kind: string; parameters: { piiCategories?: string[] };
+        analysisInput: { documents: Array<{ id: string; language?: string }> };
+      };
+      if (request.kind === "LanguageDetection") {
+        return Response.json({
+          kind: "LanguageDetectionResults",
+          results: {
+            documents: request.analysisInput.documents.map(({ id }) => ({
+              id, detectedLanguage: { iso6391Name: "ro", confidenceScore: 0.99 }
+            })),
+            errors: []
+          }
+        });
+      }
+      expect(request.parameters.piiCategories).toEqual(["All"]);
+      expect(request.analysisInput.documents[0].language).toBe("ro");
+      return Response.json({
+        kind: "PiiEntityRecognitionResults",
+        results: {
+          documents: [{
+            id: "0",
+            entities: [{
+              category: "Organization", type: "Organization", text,
+              offset: 0, length: text.length, confidenceScore: 0.99
+            }]
+          }],
+          errors: []
+        }
+      });
+    });
+    const spans = await detectLanguagePii({
+      endpoint: "https://example.cognitiveservices.azure.com", text,
+      getAccessToken: async () => "fake-token", fetchImpl
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(spans).toEqual([expect.objectContaining({ category: "Organization", offset: 0, length: text.length })]);
   });
 
   it("does not automatically repeat an uncertain billable request", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(new Error("network error"));
     await expect(detectLanguagePii({
       endpoint: "https://example.cognitiveservices.azure.com", text: "test@example.invalid",
-      categories: ["Email"], getAccessToken: async () => "fake-token", fetchImpl
+      language: "ro", getAccessToken: async () => "fake-token", fetchImpl
     })).rejects.toThrow("submission outcome is uncertain");
     expect(fetchImpl).toHaveBeenCalledOnce();
   });

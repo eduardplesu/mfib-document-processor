@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { polygonBounds } from "./geometry";
 import type { DocumentLayout } from "./layout";
-import { piiCategories, type PiiDetection } from "./types";
+import type { PiiDetection } from "./types";
 
 export const piiOutputFormats = [
   "redacted.pdf", "redacted.md", "redaction-report.json", "validation-report.json"
@@ -56,7 +56,7 @@ const reviewSchema = z.object({
     id: z.string().min(1).max(128),
     documentId: z.guid(),
     pageNumber: z.number().int().nonnegative(),
-    category: z.enum(piiCategories),
+    category: z.string().trim().min(1).max(128),
     offset: z.number().int().nonnegative().optional(),
     length: z.number().int().positive().optional(),
     confidenceScore: z.number().finite().min(0).max(1).optional(),
