@@ -22,3 +22,20 @@ jobs:
       - run: npm run build
       - run: npm run build --workspace @mfib/document-functions
       - run: az bicep build --file infra/main.bicep
+      - name: Package and verify Linux App Service
+        shell: bash
+        run: |
+          set -euo pipefail
+          compgen -G 'node_modules/@img/sharp-linux-x64/lib/sharp-linux-x64-*.node' >/dev/null
+          test -f node_modules/@napi-rs/canvas-linux-x64-gnu/skia.linux-x64-gnu.node
+          mkdir -p "$RUNNER_TEMP/webapp/.next/static"
+          cp -R .next/standalone/. "$RUNNER_TEMP/webapp/"
+          cp -R .next/static/. "$RUNNER_TEMP/webapp/.next/static/"
+          cp -R public "$RUNNER_TEMP/webapp/public"
+          (cd "$RUNNER_TEMP/webapp" && zip -qr "$RUNNER_TEMP/webapp-linux-x64.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webapp-linux-x64
+          path: ${{ runner.temp }}/webapp-linux-x64.zip
+          if-no-files-found: error
+          retention-days: 3
