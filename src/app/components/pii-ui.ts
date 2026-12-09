@@ -27,6 +27,7 @@ export const categoryLabels: Record<PiiCategory, string> = {
   Email: "Adrese de e-mail",
   IBAN: "IBAN și conturi bancare",
   DateOfBirth: "Date de naștere",
+  DocumentExpiry: "Date de expirare a actelor",
   IdentityCard: "Serie și număr act de identitate",
   Passport: "Numere de pașaport",
   VehicleRegistration: "Numere de înmatriculare",

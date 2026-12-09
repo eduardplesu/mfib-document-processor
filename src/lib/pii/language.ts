@@ -7,7 +7,11 @@ const azureCategories: Partial<Record<PiiCategory, string>> = {
   Address: "Address",
   PhoneNumber: "PhoneNumber",
   Email: "Email",
-  IBAN: "InternationalBankingAccountNumber"
+  IBAN: "InternationalBankingAccountNumber",
+  DateOfBirth: "DateOfBirth",
+  DocumentExpiry: "ExpirationDate",
+  Passport: "PassportNumber",
+  VehicleRegistration: "LicensePlate"
 };
 const azureToCategory = new Map(Object.entries(azureCategories).map(([category, azure]) => [azure, category as PiiCategory]));
 const maxChunkLength = 4000;
@@ -57,7 +61,10 @@ function isLowSurrogate(value: number): boolean {
   return value >= 0xdc00 && value <= 0xdfff;
 }
 
-type AzureEntity = { category?: unknown; offset?: unknown; length?: unknown; text?: unknown; confidenceScore?: unknown };
+type AzureEntity = {
+  category?: unknown; type?: unknown; offset?: unknown; length?: unknown;
+  text?: unknown; confidenceScore?: unknown
+};
 type AzureDocument = { id?: unknown; entities?: unknown };
 type AzureResponse = { kind?: unknown; results?: { documents?: unknown; errors?: unknown } };
 
@@ -159,7 +166,9 @@ export async function detectLanguagePii(options: DetectLanguageOptions): Promise
       }
       const chunkSpans: PiiSpan[] = [];
       for (const entity of matches[0].entities as AzureEntity[]) {
-        const category = typeof entity.category === "string" ? azureToCategory.get(entity.category) : undefined;
+        const category =
+          (typeof entity.type === "string" ? azureToCategory.get(entity.type) : undefined) ??
+          (typeof entity.category === "string" ? azureToCategory.get(entity.category) : undefined);
         if (!category || !selected.has(category)) continue;
         if (!Number.isSafeInteger(entity.offset) || !Number.isSafeInteger(entity.length) ||
             typeof entity.offset !== "number" || entity.offset < 0 ||

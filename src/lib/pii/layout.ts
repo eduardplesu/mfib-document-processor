@@ -27,6 +27,38 @@ export interface DocumentLayout {
   hasWarnings?: boolean;
 }
 
+function polygonRectangle(polygon: number[]): number[] {
+  const xs = polygon.filter((_, index) => index % 2 === 0);
+  const ys = polygon.filter((_, index) => index % 2 === 1);
+  const left = Math.max(0, Math.min(...xs) - 0.002);
+  const top = Math.max(0, Math.min(...ys) - 0.003);
+  const right = Math.min(1, Math.max(...xs) + 0.002);
+  const bottom = Math.min(1, Math.max(...ys) + 0.003);
+  return [left, top, right, top, right, bottom, left, bottom];
+}
+
+function mergeLinePolygons(polygons: number[][]): number[][] {
+  const lines: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+  for (const polygon of polygons.map(polygonRectangle).sort((a, b) => a[1] - b[1] || a[0] - b[0])) {
+    const candidate = { left: polygon[0], top: polygon[1], right: polygon[2], bottom: polygon[5] };
+    const line = lines.find((item) => {
+      const overlap = Math.min(item.bottom, candidate.bottom) - Math.max(item.top, candidate.top);
+      const height = Math.max(item.bottom - item.top, candidate.bottom - candidate.top);
+      return height > 0 && overlap >= height * 0.35;
+    });
+    if (line) {
+      line.left = Math.min(line.left, candidate.left);
+      line.top = Math.min(line.top, candidate.top);
+      line.right = Math.max(line.right, candidate.right);
+      line.bottom = Math.max(line.bottom, candidate.bottom);
+    } else {
+      lines.push(candidate);
+    }
+  }
+  return lines.map(({ left, top, right, bottom }) =>
+    [left, top, right, top, right, bottom, left, bottom]);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -168,12 +200,14 @@ export function mapPiiToLayout(layout: DocumentLayout, spans: readonly PiiSpan[]
       continue;
     }
     for (const { page, words } of byPage) {
-      const polygons = words.flatMap((word) => word.polygon ? [word.polygon] : []);
+      const wordPolygons = words.flatMap((word) => word.polygon ? [word.polygon] : []);
+      const polygons = mergeLinePolygons(wordPolygons);
       detections.push({
         id: randomUUID(), documentId: layout.documentId, pageNumber: page.pageNumber,
         ...span, polygons,
-        mappingStatus: uncovered || !page.reliable || polygons.length !== words.length ? "unmapped" : "mapped",
-        reviewRequired: span.reviewRequired || uncovered || !page.reliable || polygons.length !== words.length || !!layout.hasWarnings,
+        mappingStatus: uncovered || !page.reliable || wordPolygons.length !== words.length ? "unmapped" : "mapped",
+        reviewRequired: span.reviewRequired || uncovered || !page.reliable ||
+          wordPolygons.length !== words.length || !!layout.hasWarnings,
         status: "pending"
       });
     }

@@ -348,6 +348,15 @@ th { color: var(--muted); font-weight: 600; }
 .pii-region-rejected { border: 2px dotted #b91c1c; background: rgba(185, 28, 28, .09); }
 .pii-region-attention { box-shadow: 0 0 0 2px #f97316; }
 .pii-region-manual { border-color: #7e22ce; }
+.pii-mask-preview .pii-region-pending, .pii-mask-preview .pii-region-approved {
+  border: 0;
+  background: #000;
+  box-shadow: none;
+}
+.pii-mask-preview .pii-region-selected {
+  outline: 3px solid #f97316;
+  outline-offset: 1px;
+}
 .pii-drawing .pii-region, .pii-region-draft { pointer-events: none; }
 .pii-region-draft { border: 2px dashed #7e22ce; background: rgba(126, 34, 206, .2); }
 .pii-manual { padding: 16px 0; }

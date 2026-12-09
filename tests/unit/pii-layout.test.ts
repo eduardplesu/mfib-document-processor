@@ -30,8 +30,9 @@ describe("PII layout mapping", () => {
     expect(detection).toMatchObject({
       documentId: "document-1", pageNumber: 1, offset, status: "pending", reviewRequired: false, mappingStatus: "mapped"
     });
-    expect(detection.polygons[0]).toEqual([0.1, 0.1, 0.2, 0.1, 0.2, 0.15, 0.1, 0.15]);
-    expect(detection.polygons).toHaveLength(2);
+    expect(detection.polygons).toEqual([[
+      0.098, 0.097, 0.402, 0.097, 0.402, 0.153, 0.098, 0.153
+    ]]);
   });
 
   it("does not discard an entity when coordinates or text coverage are missing", () => {

@@ -1,6 +1,6 @@
 export const piiCategories = [
   "Person", "CNP", "Address", "PhoneNumber", "Email", "IBAN",
-  "DateOfBirth", "IdentityCard", "Passport", "VehicleRegistration", "Custom"
+  "DateOfBirth", "DocumentExpiry", "IdentityCard", "Passport", "VehicleRegistration", "Custom"
 ] as const;
 
 export type PiiCategory = (typeof piiCategories)[number];

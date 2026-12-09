@@ -19,7 +19,10 @@ export const piiSettingsSchema = z.object({
 
 export type PiiSettings = z.infer<typeof piiSettingsSchema>;
 
-const personal: PiiCategory[] = ["Person", "CNP", "Address", "PhoneNumber", "Email", "IBAN", "IdentityCard"];
+const personal: PiiCategory[] = [
+  "Person", "CNP", "Address", "PhoneNumber", "Email", "IBAN",
+  "DateOfBirth", "DocumentExpiry", "IdentityCard"
+];
 
 export const piiProfiles: Record<string, { label: string; settings: PiiSettings }> = {
   personal: {

@@ -11,6 +11,7 @@ const categoryMarkers: Record<PiiCategory, string> = {
   Email: "EMAIL",
   IBAN: "IBAN",
   DateOfBirth: "DATE_OF_BIRTH",
+  DocumentExpiry: "DOCUMENT_EXPIRY",
   IdentityCard: "IDENTITY_CARD",
   Passport: "PASSPORT",
   VehicleRegistration: "VEHICLE",
