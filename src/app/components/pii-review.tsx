@@ -61,6 +61,7 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
   const [zoom, setZoom] = useState(100);
   const [fitPage, setFitPage] = useState(false);
   const [sanitized, setSanitized] = useState(false);
+  const [maskDetections, setMaskDetections] = useState(true);
   const [manualMode, setManualMode] = useState(false);
   const [rectangle, setRectangle] = useState<Rectangle>({ left: 10, top: 10, width: 20, height: 10 });
   const [draft, setDraft] = useState<{ start: Point; end: Point } | null>(null);
@@ -215,6 +216,9 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
             <button type="button" className="button secondary" onClick={() => { setFitPage(false); setZoom(Math.min(250, zoom + 25)); }}>+</button>
             <button type="button" className="button secondary" onClick={() => setFitPage(true)}>Încadrează pagina</button>
             <button type="button" className="button secondary" onClick={() => { setFitPage(false); setZoom(100); }}>Potrivește lățimea</button>
+            {!sanitized && <button type="button" className="button secondary" onClick={() => setMaskDetections(!maskDetections)}>
+              {maskDetections ? "Arată zonele de detectare" : "Previzualizează redactarea"}
+            </button>}
             {canPreviewSanitized && <button type="button" className="button secondary" onClick={() => setSanitized(!sanitized)}>
               {sanitized ? "Vezi originalul" : "Previzualizează rezultatul"}
             </button>}
@@ -224,14 +228,14 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={`/api/pii/documents/${documentId}/pages/${page}${sanitized ? "?sanitized=1" : ""}`}
                 alt={`Pagina ${page} a documentului ${sanitized ? "anonimizat" : "original"}`} draggable={false} />
-              {!sanitized && <div className={`pii-overlay ${manualMode ? "pii-drawing" : ""}`}
+              {!sanitized && <div className={`pii-overlay ${manualMode ? "pii-drawing" : ""} ${maskDetections ? "pii-mask-preview" : ""}`}
                 onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag}
                 onPointerCancel={() => { dragStart.current = null; setDraft(null); }}>
                 {visible.flatMap((item) => item.polygons.map((polygon, index) => {
                   const bounds = polygonBounds(polygon);
                   return <button type="button" key={`${item.id}-${index}`} title={categoryLabels[item.category]}
                     aria-label={`${categoryLabels[item.category]}: ${statusLabels[item.status]}`}
-                    className={`pii-region pii-region-${item.status} ${item.reviewRequired ? "pii-region-attention" : ""} ${item.detectionSource === "manual" ? "pii-region-manual" : ""}`}
+                    className={`pii-region pii-region-${item.status} ${item.reviewRequired ? "pii-region-attention" : ""} ${item.detectionSource === "manual" ? "pii-region-manual" : ""} ${selectedId === item.id ? "pii-region-selected" : ""}`}
                     style={{ left: `${bounds.left * 100}%`, top: `${bounds.top * 100}%`,
                       width: `${(bounds.right - bounds.left) * 100}%`, height: `${(bounds.bottom - bounds.top) * 100}%` }}
                     onClick={() => choose(item)} />;

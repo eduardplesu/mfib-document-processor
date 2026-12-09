@@ -13,11 +13,14 @@ type UploadIntent = {
 type Archive = { archiveId: string; status: string; downloadUrl?: string };
 
 const categorySupport: Record<PiiCategory, string> = {
-  Person: "Azure Language", CNP: "Reguli locale cu sumă de control; suportul Azure depinde de limbă",
-  Address: "Azure Language", PhoneNumber: "Azure Language și reguli locale",
-  Email: "Azure Language și reguli locale", IBAN: "Azure Language și reguli locale; numai formate IBAN",
-  DateOfBirth: "Reguli locale pe baza contextului", IdentityCard: "Reguli locale pe baza contextului",
-  Passport: "Reguli locale pe baza contextului", VehicleRegistration: "Reguli locale, necesită atenție",
+  Person: "Azure Language", CNP: "Azure Language; regulă locală cu sumă de control ca fallback",
+  Address: "Azure Language", PhoneNumber: "Azure Language; reguli locale ca fallback",
+  Email: "Azure Language; reguli locale ca fallback",
+  IBAN: "Azure Language; verificare locală a formatului/checksum",
+  DateOfBirth: "Azure Language; reguli locale ca fallback contextual",
+  DocumentExpiry: "Azure Language", IdentityCard: "Reguli locale pe baza contextului",
+  Passport: "Azure Language; reguli locale ca fallback contextual",
+  VehicleRegistration: "Azure Language; reguli locale ca fallback pentru formate românești",
   Custom: "Căutare literală, fără expresii regulate"
 };
 const stageLabels: Record<string, string> = {

@@ -150,6 +150,36 @@ describe("Azure Language PII", () => {
     await expect(detectLanguagePii({ ...base, fetchImpl: wrongOffset })).rejects.toThrow("invalid UTF-16");
   });
 
+  it("uses Azure entity types for Romanian document expiry and passport categories", async () => {
+    const text = "Pașaport YB4729105, valabil până la 21.06.2029.";
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+      const request = JSON.parse(String(init?.body)) as { parameters: { piiCategories: string[] } };
+      expect(request.parameters.piiCategories).toEqual(["ExpirationDate", "PassportNumber"]);
+      return Response.json({
+        kind: "PiiEntityRecognitionResults",
+        results: {
+          documents: [{
+            id: "0",
+            entities: [
+              { category: "PassportNumber", type: "PassportNumber", text: "YB4729105",
+                offset: 9, length: 9, confidenceScore: 0.99 },
+              { category: "DateTime", type: "ExpirationDate", text: "21.06.2029",
+                offset: text.indexOf("21.06.2029"), length: 10, confidenceScore: 0.98 }
+            ]
+          }],
+          errors: []
+        }
+      });
+    });
+    const spans = await detectLanguagePii({
+      endpoint: "https://example.cognitiveservices.azure.com", text,
+      categories: ["DocumentExpiry", "Passport"], getAccessToken: async () => "fake-token", fetchImpl
+    });
+    expect(spans.map((span) => [span.category, text.slice(span.offset, span.offset + span.length)])).toEqual([
+      ["Passport", "YB4729105"], ["DocumentExpiry", "21.06.2029"]
+    ]);
+  });
+
   it("does not automatically repeat an uncertain billable request", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(new Error("network error"));
     await expect(detectLanguagePii({
