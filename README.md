@@ -5,6 +5,14 @@
 
 Portal web securizat (Next.js 15 + Azure Functions Serverless + **Azure Content Understanding `prebuilt-layout` (`2026-06-01-preview`)** + **Foundry OpenAI `gpt-5.6-terra`**) pentru procesarea OCR de înaltă precizie a documentelor scanate (chiar și de **sute de pagini**, până la 2.000 pagini/document) și a capturilor de ecran (PDF, JPG, PNG, TIFF), cu detectarea automată a tipului fiecărei pagini și reconstrucția fidelă în **Markdown (`content.md`)**, descărcare individuală sau ca arhivă **ZIP** și curățare completă a sesiunii de lucru.
 
+Modulul experimental **Anonimizare documente** adaugă detectare PII, verificare
+umană și export PDF/Markdown redactat. Este dezactivat implicit, are o limită
+inițială de 10 pagini/document și nu este încă pregătit pentru activare în
+producție; limitele și pașii rămași sunt documentați în
+[arhitectura de anonimizare](./docs/anonymization-architecture.md) și
+[ghidul utilizatorului](./docs/ghid-anonimizare.md). Limita de 2.000 de pagini
+menționată mai sus se referă la digitalizare, nu la anonimizare.
+
 > **Notă importantă privind acuratețea OCR și licențierea:** Rezultatele OCR sunt un instrument de pre-procesare și pot conține erori în funcție de calitatea scanării. Verificați manual valorile financiare sau juridice critice. Acest software este oferit sub licența **MIT**, **„AS IS” (ca atare), fără nicio garanție expresă sau implicită** — vezi [LICENSE](./LICENSE).
 
 ---
@@ -23,7 +31,7 @@ Portal web securizat (Next.js 15 + Azure Functions Serverless + **Azure Content 
     - **Devize de lucrări (`deviz_f3` — Formular F3 & Recapitulație)**: reunește descrierile de articole sparte pe sub-rândurile `material:` / `manopera:` / `utilaj:` / `transport:` în celula principală `<td rowspan="5">` și păstrează toate semnele negative (`-`) la stornări.
     - **Liste de resurse (`resurse_c6_c9` — Formulare C6, C7, C8, C9)**: repară numerotarea secvențială a rândurilor și curăță artefactele din celulele numerice.
   - **Verificare anti-pierdere (`isLlmPageOutputComplete`)**: garantează că niciun rând și nicio valoare numerică nu sunt omise la rafinarea cu `gpt-5.6-terra`.
-- **Export curat exclusiv în Markdown (`content.md`)**: ușor de citit, analizat sau importat ulterior, fără generarea de sute de foi Excel fragmentate.
+- **Exportul digitalizării în Markdown (`content.md`)**: ușor de citit, analizat sau importat ulterior, fără generarea de sute de foi Excel fragmentate.
 - **Descărcare în masă (`Selectează toate` + `Descarcă selecția ca ZIP`)**: generare rapidă a arhivei ZIP și declanșare automată a descărcării în browser.
 - **Curățare sesiune (`Curăță sesiunea`)**: după descărcarea rezultatelor, utilizatorul poate șterge printr-un singur clic toate fișierele de intrare (`staging`, `incoming`), rezultatele intermediare (`results`), exporturile și arhivele (`outputs`) + înregistrările din Table Storage aferente sesiunii sale.
 - **Indicatori vizuali de stare colorați**:

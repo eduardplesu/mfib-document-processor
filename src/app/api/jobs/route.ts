@@ -7,9 +7,19 @@ import { ensureStorage, getBlobService, getDocumentsTable, getJobsTable } from "
 import { config } from "@/lib/config";
 import { validateFileMetadata } from "@/lib/files";
 import { clearUserSession, SessionBusyError } from "@/lib/session-cleanup";
+import { allowedOutputFormats, type ProcessingMode } from "@/lib/pii/records";
+import { piiSettingsSchema } from "@/lib/pii/settings";
 
 export const runtime = "nodejs";
-const requestSchema = z.object({ files: z.array(z.unknown()).min(1).max(100) });
+const requestSchema = z.object({
+  files: z.array(z.unknown()).min(1).max(100),
+  mode: z.enum(["digitization", "anonymization"]).default("digitization"),
+  pii: piiSettingsSchema.optional()
+}).refine((value) => value.mode !== "anonymization" || value.pii !== undefined, {
+  message: "Anonymization settings are required."
+}).refine((value) => value.mode === "anonymization" || value.pii === undefined, {
+  message: "Anonymization settings require an anonymization job."
+});
 
 export async function GET(request: NextRequest) {
   const user = getUser(request);
@@ -21,32 +31,41 @@ export async function GET(request: NextRequest) {
   const jobs = getJobsTable().listEntities({
     queryOptions: { filter: `PartitionKey eq 'owner' and OwnerId eq '${safeOwner}' and TenantId eq '${safeTenant}'` }
   });
-  const jobIds: string[] = [];
+  const jobIds: Array<{ jobId: string; status: string; uploadExpiresAt?: string }> = [];
   for await (const job of jobs) {
     if (String(job.OwnerId) === user.objectId && String(job.TenantId) === user.tenantId) {
-      jobIds.push(String(job.JobId));
+      jobIds.push({
+        jobId: String(job.JobId), status: String(job.Status),
+        uploadExpiresAt: typeof job.UploadSasExpiresAt === "string" ? job.UploadSasExpiresAt : undefined
+      });
     }
   }
   const documents: Record<string, unknown>[] = [];
-  for (const jobId of jobIds) {
+  for (const { jobId, status: jobStatus, uploadExpiresAt } of jobIds) {
     const safeJobId = jobId.replaceAll("'", "''");
     const results = getDocumentsTable().listEntities({
       queryOptions: { filter: `PartitionKey eq '${safeJobId}' and OwnerId eq '${safeOwner}' and TenantId eq '${safeTenant}'` }
     });
     for await (const item of results) {
       if (String(item.OwnerId) !== user.objectId || String(item.TenantId) !== user.tenantId) continue;
+      const mode: ProcessingMode = item.Mode === "anonymization" ? "anonymization" : "digitization";
       let outputs: string[] = [];
       try {
         const parsed: unknown = JSON.parse(String(item.Outputs ?? "[]"));
         if (Array.isArray(parsed)) {
-          outputs = parsed.filter((format): format is string => format === "content.md");
+          outputs = parsed.filter((format): format is string =>
+            typeof format === "string" && allowedOutputFormats(mode).includes(format));
         }
       } catch {
         outputs = [];
       }
       documents.push({
         documentId: item.DocumentId, jobId: item.JobId, originalName: item.OriginalName, size: item.Size,
-        status: item.Status, createdAt: item.CreatedAt, outputs
+        status: item.Status, jobStatus, uploadExpiresAt, createdAt: item.CreatedAt, outputs, mode,
+        stage: item.Stage, pageCount: item.PageCount, detectionCount: item.DetectionCount,
+        warning: item.Warning,
+        humanReviewCompleted: item.HumanReviewCompleted === true,
+        technicalValidationPassed: item.TechnicalValidationPassed === true
       });
     }
   }
@@ -83,7 +102,10 @@ export async function POST(request: NextRequest) {
     const jobsTable = getJobsTable();
     const documentsTable = getDocumentsTable();
     const blobService = getBlobService();
-    const { files } = requestSchema.parse(await request.json());
+    const { files, mode, pii } = requestSchema.parse(await request.json());
+    if (mode === "anonymization" && process.env.ENABLE_PII_REDACTION !== "true") {
+      return Response.json({ error: "Modulul de anonimizare nu este activat." }, { status: 503 });
+    }
     if (files.length > Number(process.env.MAX_BATCH_DOCUMENTS ?? 100)) {
       return Response.json({ error: "Lotul depășește numărul maxim de documente configurat." }, { status: 400 });
     }
@@ -91,47 +113,52 @@ export async function POST(request: NextRequest) {
     const validated = files.map((file) => validateFileMetadata(file, maxSizeMb));
     const jobId = randomUUID();
     const now = new Date();
+    const uploadExpiresAt = mode === "anonymization" ? new Date(now.getTime() + 15 * 60_000) : undefined;
     const uploads: Array<{ documentId: string; url: string }> = [];
     for (const file of validated) {
       const blobName = `incoming/${jobId}/${file.documentId}/${file.name}`;
       const uploadBlobName = `uploads/${jobId}/${file.documentId}/${file.name}`;
       const blob = blobService.getContainerClient(config.uploadsContainer).getBlobClient(uploadBlobName);
-      const sas = await createUploadSas(uploadBlobName);
+      const sas = await createUploadSas(uploadBlobName, uploadExpiresAt);
       uploads.push({ documentId: file.documentId, url: `${blob.url}?${sas}` });
       await documentsTable.createEntity({
         partitionKey: jobId, rowKey: file.documentId, DocumentId: file.documentId, JobId: jobId,
         OwnerId: user.objectId, TenantId: user.tenantId, OriginalName: file.name, BlobName: blobName, UploadBlobName: uploadBlobName,
-        Size: file.size, ContentType: file.contentType, Status: "uploading", CreatedAt: now.toISOString()
+        Size: file.size, ContentType: file.contentType, Status: "uploading", CreatedAt: now.toISOString(),
+        Mode: mode
       });
     }
     await jobsTable.createEntity({
       partitionKey: "owner", rowKey: `${user.objectId}:${jobId}`, JobId: jobId, OwnerId: user.objectId,
       TenantId: user.tenantId, Status: "uploading", CreatedAt: now.toISOString(), DocumentCount: validated.length,
-      CompletedCount: 0, FailedCount: 0
+      CompletedCount: 0, FailedCount: 0, Mode: mode,
+      ...(uploadExpiresAt ? { UploadSasExpiresAt: uploadExpiresAt.toISOString() } : {}),
+      ...(pii ? { PiiSettings: JSON.stringify(pii) } : {})
     });
-    return Response.json({ jobId, uploads }, { status: 201 });
+    return Response.json({ jobId, uploads, uploadExpiresAt: uploadExpiresAt?.toISOString() }, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Cerere invalidă.";
     return Response.json({ error: message }, { status: 400 });
   }
 }
 
-async function createUploadSas(blobName: string): Promise<string> {
+async function createUploadSas(blobName: string, expiresAt?: Date): Promise<string> {
   const accountName = process.env.AZURE_STORAGE_ACCOUNT_NAME;
   const accountKey = process.env.AZURE_STORAGE_ACCOUNT_KEY;
   if (accountName && accountKey) {
     const credential = new StorageSharedKeyCredential(accountName, accountKey);
     return generateBlobSASQueryParameters({
       containerName: config.uploadsContainer, blobName, permissions: BlobSASPermissions.parse("cw"),
-      startsOn: new Date(Date.now() - 2 * 60_000), expiresOn: new Date(Date.now() + 15 * 60_000),
+      startsOn: new Date(Date.now() - 2 * 60_000), expiresOn: expiresAt ?? new Date(Date.now() + 15 * 60_000),
       protocol: SASProtocol.Https
     }, credential).toString();
   }
   const resolvedAccountName = accountName ?? new URL(config.storageUrl).hostname.split(".")[0];
-  const delegationKey = await getBlobService().getUserDelegationKey(new Date(Date.now() - 2 * 60_000), new Date(Date.now() + 60 * 60_000));
+  const expiry = expiresAt ?? new Date(Date.now() + 60 * 60_000);
+  const delegationKey = await getBlobService().getUserDelegationKey(new Date(Date.now() - 2 * 60_000), expiry);
   return generateBlobSASQueryParameters({
     containerName: config.uploadsContainer, blobName, permissions: BlobSASPermissions.parse("cw"),
-    startsOn: new Date(Date.now() - 2 * 60_000), expiresOn: new Date(Date.now() + 60 * 60_000),
+    startsOn: new Date(Date.now() - 2 * 60_000), expiresOn: expiry,
     protocol: SASProtocol.Https
   }, delegationKey, resolvedAccountName).toString();
 }

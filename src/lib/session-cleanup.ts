@@ -66,10 +66,19 @@ export async function clearUserSession(user: AuthenticatedUser): Promise<{
   }
 
   const hasActiveDocument = ownedDocuments.some((doc) => ACTIVE_STATUSES.has(String(doc.Status ?? "").toLowerCase()));
-  const hasActiveJob = ownedJobs.some((job) => ["queued", "processing"].includes(String(job.Status ?? "").toLowerCase()));
+  const hasActiveJob = ownedJobs.some((job) => ["finalizing", "queued", "processing", "cancelling"].includes(String(job.Status ?? "").toLowerCase()));
   const hasActiveArchive = ownedArchives.some((archive) => ["queued", "processing"].includes(String(archive.Status ?? "").toLowerCase()));
   if (hasActiveDocument || hasActiveJob || hasActiveArchive) {
     throw new SessionBusyError();
+  }
+  for (const job of ownedJobs.filter((item) => item.Mode === "anonymization")) {
+    const expires = Date.parse(String(job.UploadSasExpiresAt ?? ""));
+    const created = Date.parse(String(job.CreatedAt ?? ""));
+    const safeAfter = Number.isFinite(expires) ? expires + 2 * 60_000 :
+      Number.isFinite(created) ? created + 65 * 60_000 : NaN;
+    if (!Number.isFinite(safeAfter) || safeAfter > Date.now()) {
+      throw new SessionBusyError("Curățarea este disponibilă după expirarea autorizației de încărcare a lotului de anonimizare.");
+    }
   }
 
   const uploadsContainer = blobService.getContainerClient(config.uploadsContainer);

@@ -24,6 +24,15 @@ $clientId = az ad app create --display-name "Document Processor" --sign-in-audie
 
 The script validates the active tenant/subscription, runs validation and `what-if`, and stops without provisioning unless `-ConfirmDeployment` is specified. Review all resource SKUs, regional availability, permissions, and costs before confirming. The portal plan requests asynchronous scaling so Azure can continue allocating its S1 worker when regional capacity is temporarily constrained.
 
+PII anonymization is disabled by default. To prepare a deployment with the
+experimental feature enabled, pass `-EnablePiiRedaction`; the maximum is
+currently capped at 10 pages per document and the default render resolution is
+300 DPI. The matching GitHub workflow inputs are also disabled/conservative by
+default. Enabling PII requires a reviewed `what-if`, successful identity and
+runtime checks, native-package verification, privacy acceptance tests, and
+environment approval. Do not enable it in a shared environment before those
+gates pass.
+
 After provisioning, configure the redirect URI, roles, delegated Microsoft Graph `User.Read` permission, and managed-identity federated credential using the deployment outputs `portalUrl` and `authManagedIdentityPrincipalId`:
 
 ```powershell
@@ -35,5 +44,11 @@ App Service Authentication is configured to fail closed. An administrator must a
 ## GitHub deployment
 
 Configure an Azure federated identity credential for the repository and the `production` GitHub environment. Add `AZURE_CLIENT_ID` and `AZURE_SUBSCRIPTION_ID` repository/environment secrets, protect the `production` environment with required reviewers, and manually dispatch `.github/workflows/deploy.yml`. Give the deployment identity Storage Blob Data Contributor access to the private `function-packages` container. The workflow runs infrastructure what-if and deployment, publishes the portal, uploads the Functions package to that container, restarts the Function App, and synchronizes its triggers.
+
+The standard workflow targets the Windows x64 Functions plan and explicitly
+installs Windows x64 optional native dependencies for `sharp` and
+`@napi-rs/canvas`. A Linux Functions target requires a separately validated
+Linux package and accessible deployment runner; the existing public GitHub
+runner cannot reach private endpoints.
 
 No Azure deployment is run automatically from a clone or local build.

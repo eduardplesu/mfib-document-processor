@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { PiiModule } from "./components/pii-module";
+import type { PiiDocument } from "./components/pii-ui";
 
-type Doc = { documentId: string; jobId: string; originalName: string; size: number; status: string; createdAt: string; outputs?: string[] };
+type Doc = PiiDocument;
 type UploadIntent = { jobId: string; fingerprint: string; createdAt: number; uploads: Array<{ documentId: string; url: string }>; uploaded: boolean[] };
-type Profile = { name?: string; appDisplayName?: string; organizationName?: string; logoPath?: string; code?: string; error?: string };
+type Profile = { name?: string; appDisplayName?: string; organizationName?: string; logoPath?: string; piiEnabled?: boolean; code?: string; error?: string };
 const labels: Record<string, string> = {
   uploading: "Se încarcă", queued: "În așteptare", processing: "În curs de procesare",
   completed: "Finalizat", review: "Necesită verificare", failed: "Eroare"
@@ -14,6 +16,8 @@ const labels: Record<string, string> = {
 
 export default function Home() {
   const [authState, setAuthState] = useState<"checking" | "authenticated" | "unauthenticated">("checking");
+  const [module, setModule] = useState<"digitization" | "anonymization">("digitization");
+  const [piiEnabled, setPiiEnabled] = useState(false);
   const [documents, setDocuments] = useState<Doc[]>([]);
   const [files, setFiles] = useState<File[]>([]);
   const [uploadIntent, setUploadIntent] = useState<UploadIntent | null>(null);
@@ -101,6 +105,7 @@ export default function Home() {
         setUserName(profile.name);
         setProfileError("");
         setAuthState("authenticated");
+        setPiiEnabled(profile.piiEnabled === true);
         setBranding({
           appDisplayName: profile.appDisplayName ?? "Document Processor",
           organizationName: profile.organizationName ?? "Ministerul Fericirii și Ideilor Bune",
@@ -115,7 +120,8 @@ export default function Home() {
   }, []);
 
   const hasActiveDocuments = useMemo(
-    () => documents.some((d) => ["uploading", "queued", "processing"].includes(d.status)),
+    () => documents.some((d) => ["uploading", "queued", "processing"].includes(d.status) ||
+      ["finalizing", "cancelling"].includes(d.jobStatus ?? "")),
     [documents]
   );
 
@@ -141,7 +147,8 @@ export default function Home() {
     return () => clearInterval(timer);
   }, [archive]);
 
-  const visible = useMemo(() => documents.filter((d) => d.originalName.toLowerCase().includes(filter.toLowerCase())), [documents, filter]);
+  const digitalDocuments = useMemo(() => documents.filter((item) => item.mode !== "anonymization"), [documents]);
+  const visible = useMemo(() => digitalDocuments.filter((d) => d.originalName.toLowerCase().includes(filter.toLowerCase())), [digitalDocuments, filter]);
   const selectableVisibleIds = useMemo(
     () => visible.filter((d) => ["completed", "review"].includes(d.status)).map((d) => d.documentId),
     [visible]
@@ -158,15 +165,16 @@ export default function Home() {
   }
 
   const stats: Array<[string, number, string]> = [
-    ["Documente încărcate", documents.length, "card-total"],
-    ["În procesare", documents.filter((d) => ["queued", "uploading", "processing"].includes(d.status)).length, "card-processing"],
-    ["Finalizate", documents.filter((d) => d.status === "completed").length, "card-completed"],
-    ["Necesită verificare", documents.filter((d) => d.status === "review").length, "card-review"],
-    ["Erori", documents.filter((d) => d.status === "failed").length, "card-failed"]
+    ["Documente încărcate", digitalDocuments.length, "card-total"],
+    ["În procesare", digitalDocuments.filter((d) => ["queued", "uploading", "processing"].includes(d.status)).length, "card-processing"],
+    ["Finalizate", digitalDocuments.filter((d) => d.status === "completed").length, "card-completed"],
+    ["Necesită verificare", digitalDocuments.filter((d) => d.status === "review").length, "card-review"],
+    ["Erori", digitalDocuments.filter((d) => d.status === "failed").length, "card-failed"]
   ];
   const hasActiveProcessing =
     busy ||
-    documents.some((d) => ["uploading", "queued", "processing"].includes(d.status)) ||
+    documents.some((d) => ["uploading", "queued", "processing"].includes(d.status) ||
+      ["finalizing", "cancelling"].includes(d.jobStatus ?? "")) ||
     (archive !== null && ["queued", "processing"].includes(archive.status));
   const canClearSession = documents.length > 0 && !hasActiveProcessing && !clearing;
 
@@ -271,7 +279,7 @@ export default function Home() {
       setUploadIntent(null);
       setUploadedCount(0);
       setFiles([]);
-      setSessionNotice("Sesiunea a fost curățată. Toate documentele de intrare și rezultatele generate au fost șterse.");
+      setSessionNotice("Sesiunea a fost curățată. Politicile de retenție ale stocării se pot aplica în continuare.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Nu s-a putut curăța sesiunea.");
     } finally {
@@ -353,8 +361,15 @@ export default function Home() {
         {profileError && <p className="error" role="alert">{profileError}</p>}
       </div>
     </header>
+    <nav className="module-nav" aria-label="Module de procesare">
+      <button type="button" className={module === "digitization" ? "module-active" : ""}
+        aria-current={module === "digitization" ? "page" : undefined} onClick={() => setModule("digitization")}>Digitalizare documente</button>
+      <button type="button" className={module === "anonymization" ? "module-active" : ""}
+        aria-current={module === "anonymization" ? "page" : undefined} onClick={() => setModule("anonymization")}>Anonimizare documente</button>
+    </nav>
     <main className="shell">
-      <h1>Procesare documente</h1>
+      <div hidden={module !== "digitization"}>
+      <h1>Digitalizare documente</h1>
       <p className="intro">Încarcă documente scanate și transformă-le automat în date structurate, pregătite pentru analiză.</p>
       <div className="notice">Rezultatele OCR pot conține erori, în special pentru scanări de calitate redusă. Verificați manual valorile importante.</div>
       <section className="cards" aria-label="Statistici">{stats.map(([label, value, variant]) => <div className={`card ${variant}`} key={label}><div className="card-label">{label}</div><div className="card-value">{value}</div></div>)}</section>
@@ -372,13 +387,19 @@ export default function Home() {
           <button className="button secondary" type="button" disabled={!selectableVisibleIds.length} onClick={() => toggleSelectAllVisible(!allVisibleSelected)}>{allVisibleSelected ? "Deselectează toate" : "Selectează toate"}</button>
           <button className="button" disabled={!selected.length || archiving} onClick={() => void createArchive()}>{archiving ? "Se descarcă ZIP..." : `Descarcă selecția ca ZIP${selected.length ? ` (${selected.length})` : ""}`}</button>
           <button className="button secondary" type="button" disabled={!canClearSession} onClick={() => void clearSession()}>{clearing ? "Se curăță sesiunea..." : "Curăță sesiunea"}</button></div>
-        <p className="intro" style={{ padding: "0 16px" }}>{documents.filter((document) => ["completed", "review"].includes(document.status)).length} din {documents.length} documente finalizate</p>
+        <p className="intro" style={{ padding: "0 16px" }}>{digitalDocuments.filter((document) => ["completed", "review"].includes(document.status)).length} din {digitalDocuments.length} documente finalizate</p>
         {sessionNotice && <div className="notice" role="status">{sessionNotice}</div>}
         {archive && <div className="notice">{archive.status === "completed" && archive.downloadUrl ? <button type="button" className="output-link" onClick={() => void downloadFile(archive.downloadUrl!, `documente-${archive.archiveId.slice(0, 8)}.zip`)}>Arhiva este gata — apasă aici dacă descărcarea nu a pornit automat</button> : archive.status === "failed" ? "Generarea arhivei a eșuat." : "Se pregătește arhiva..."}</div>}
         <div className="panel"><table><thead><tr><th><label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: selectableVisibleIds.length ? "pointer" : "default" }}><input ref={(el) => { if (el) el.indeterminate = someVisibleSelected && !allVisibleSelected; }} aria-label="Selectează toate documentele disponibile" type="checkbox" disabled={!selectableVisibleIds.length} checked={allVisibleSelected} onChange={(e) => toggleSelectAllVisible(e.target.checked)} /><span>Selectează toate</span></label></th><th>Document</th><th>Dimensiune</th><th>Data încărcării</th><th>Stare</th><th>Rezultate</th></tr></thead>
           <tbody>{visible.map((d) => <tr key={d.documentId}><td><input aria-label={`Selectează ${d.originalName}`} type="checkbox" disabled={!["completed", "review"].includes(d.status)} checked={selected.includes(d.documentId)} onChange={(e) => setSelected(e.target.checked ? [...selected, d.documentId] : selected.filter((id) => id !== d.documentId))} /></td><td>{d.originalName}</td><td>{(d.size / 1024 / 1024).toFixed(2)} MB</td><td>{new Date(d.createdAt).toLocaleString("ro-RO")}</td><td><span className={`status status-${d.status}`}>{labels[d.status] ?? d.status}</span></td><td>{d.outputs?.map((format) => <button key={format} type="button" className="output-link" onClick={() => void downloadFile(`/api/documents/${d.documentId}/download?format=${encodeURIComponent(format)}`, `${d.originalName.replace(/\.[^.]+$/, "")}.${format}`)}>{format}</button>)}</td></tr>)}</tbody>
         </table>{visible.length === 0 && <div className="empty">Nu există documente de afișat.</div>}</div>
       </section>
+      </div>
+      <div hidden={module !== "anonymization"}>
+        <PiiModule documents={documents} enabled={piiEnabled} refresh={refresh} download={downloadFile}
+          clearSession={clearSession} canClearSession={canClearSession} clearing={clearing}
+          sessionNotice={sessionNotice} sessionError={error} />
+      </div>
     </main>
   </>;
 }

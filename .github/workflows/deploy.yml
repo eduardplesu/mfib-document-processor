@@ -19,6 +19,21 @@ on:
       entraApplicationClientId:
         description: Single-tenant Entra application client ID
         required: true
+      enablePiiRedaction:
+        description: Enable the experimental PII feature only after its approval gates pass
+        required: true
+        type: boolean
+        default: false
+      piiMaxPages:
+        description: Maximum PII pages per document (currently capped at 10)
+        required: true
+        type: number
+        default: 10
+      redactionRenderDpi:
+        description: PII redaction rasterization DPI
+        required: true
+        type: number
+        default: 300
 permissions:
   contents: read
   id-token: write
@@ -48,14 +63,33 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build --workspace @mfib/document-functions
+      - name: Package and validate Windows Functions artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/function-stage"
+          package="$RUNNER_TEMP/function-package"
+          mkdir -p "$stage/functions" "$package/node_modules"
+          cp package.json package-lock.json "$stage/"
+          cp functions/package.json "$stage/functions/"
+          (cd "$stage" && npm ci --workspace @mfib/document-functions --omit=dev --ignore-scripts --os=win32 --cpu=x64)
+          cp -R "$stage/node_modules/." "$package/node_modules/"
+          if [ -d "$stage/functions/node_modules" ]; then
+            cp -R "$stage/functions/node_modules/." "$package/node_modules/"
+          fi
+          rm -f "$package/node_modules/@mfib/document-functions"
+          cp functions/host.json functions/package.json "$package/"
+          cp -R functions/dist "$package/"
+          (cd "$package" && node -e "require('sharp'); require('@napi-rs/canvas')")
+          (cd "$package" && zip -qr "$RUNNER_TEMP/functions.zip" .)
       - name: Review and deploy infrastructure
         id: infra
         shell: bash
         run: |
           set -euo pipefail
           az group create --name '${{ inputs.resourceGroupName }}' --location '${{ inputs.location }}' --output none
-          az deployment group what-if --resource-group '${{ inputs.resourceGroupName }}' --template-file infra/main.bicep --parameters environmentName='${{ inputs.environmentName }}' location='${{ inputs.location }}' tenantId='${{ inputs.tenantId }}' entraApplicationClientId='${{ inputs.entraApplicationClientId }}'
-          az deployment group create --resource-group '${{ inputs.resourceGroupName }}' --name "mfib-${{ inputs.environmentName }}-${{ github.run_id }}" --template-file infra/main.bicep --parameters environmentName='${{ inputs.environmentName }}' location='${{ inputs.location }}' tenantId='${{ inputs.tenantId }}' entraApplicationClientId='${{ inputs.entraApplicationClientId }}' --output none
+          az deployment group what-if --resource-group '${{ inputs.resourceGroupName }}' --template-file infra/main.bicep --parameters environmentName='${{ inputs.environmentName }}' location='${{ inputs.location }}' tenantId='${{ inputs.tenantId }}' entraApplicationClientId='${{ inputs.entraApplicationClientId }}' enablePiiRedaction='${{ inputs.enablePiiRedaction }}' piiMaxPages='${{ inputs.piiMaxPages }}' redactionRenderDpi='${{ inputs.redactionRenderDpi }}'
+          az deployment group create --resource-group '${{ inputs.resourceGroupName }}' --name "mfib-${{ inputs.environmentName }}-${{ github.run_id }}" --template-file infra/main.bicep --parameters environmentName='${{ inputs.environmentName }}' location='${{ inputs.location }}' tenantId='${{ inputs.tenantId }}' entraApplicationClientId='${{ inputs.entraApplicationClientId }}' enablePiiRedaction='${{ inputs.enablePiiRedaction }}' piiMaxPages='${{ inputs.piiMaxPages }}' redactionRenderDpi='${{ inputs.redactionRenderDpi }}' --output none
           app_name=$(az deployment group show --resource-group '${{ inputs.resourceGroupName }}' --name "mfib-${{ inputs.environmentName }}-${{ github.run_id }}" --query properties.outputs.appName.value -o tsv)
           function_name=$(az deployment group show --resource-group '${{ inputs.resourceGroupName }}' --name "mfib-${{ inputs.environmentName }}-${{ github.run_id }}" --query properties.outputs.functionAppName.value -o tsv)
           storage_name=$(az deployment group show --resource-group '${{ inputs.resourceGroupName }}' --name "mfib-${{ inputs.environmentName }}-${{ github.run_id }}" --query properties.outputs.storageAccountName.value -o tsv)
@@ -77,20 +111,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          stage="$RUNNER_TEMP/function-stage"
-          package="$RUNNER_TEMP/function-package"
-          mkdir -p "$stage/functions" "$package/node_modules"
-          cp package.json package-lock.json "$stage/"
-          cp functions/package.json "$stage/functions/"
-          (cd "$stage" && npm ci --workspace @mfib/document-functions --omit=dev --ignore-scripts)
-          cp -R "$stage/node_modules/." "$package/node_modules/"
-          if [ -d "$stage/functions/node_modules" ]; then
-            cp -R "$stage/functions/node_modules/." "$package/node_modules/"
-          fi
-          rm -f "$package/node_modules/@mfib/document-functions"
-          cp functions/host.json functions/package.json "$package/"
-          cp -R functions/dist "$package/"
-          (cd "$package" && zip -qr "$RUNNER_TEMP/functions.zip" .)
           az storage blob upload --account-name '${{ steps.infra.outputs.storageAccountName }}' --container-name function-packages --name functions.zip --file "$RUNNER_TEMP/functions.zip" --auth-mode login --overwrite --output none
           az functionapp restart --resource-group '${{ inputs.resourceGroupName }}' --name '${{ steps.infra.outputs.functionAppName }}'
           subscription=$(az account show --query id -o tsv)

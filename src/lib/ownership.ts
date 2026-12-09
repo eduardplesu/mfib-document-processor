@@ -1,4 +1,5 @@
 import { getDocumentsTable, getJobsTable } from "./azure";
+import { allowedOutputFormats, parsePiiOutputEtags, type ProcessingMode } from "./pii/records";
 import type { DocumentRecord, DocumentStatus, JobRecord, JobStatus } from "./types";
 
 export async function getOwnedJob(jobId: string, ownerId: string, tenantId?: string): Promise<JobRecord | null> {
@@ -14,7 +15,8 @@ export async function getOwnedJob(jobId: string, ownerId: string, tenantId?: str
       createdAt: String(entity.CreatedAt),
       documentCount: Number(entity.DocumentCount),
       completedCount: Number(entity.CompletedCount),
-      failedCount: Number(entity.FailedCount)
+      failedCount: Number(entity.FailedCount),
+      mode: entity.Mode === "anonymization" ? "anonymization" : "digitization"
     };
   } catch (error) {
     if (error instanceof Error && "statusCode" in error && error.statusCode === 404) return null;
@@ -30,11 +32,12 @@ export async function getOwnedDocument(documentId: string, ownerId: string, tena
   for await (const entity of results) {
     if (String(entity.OwnerId) !== ownerId) continue;
     if (tenantId && String(entity.TenantId) !== tenantId) continue;
+    const mode: ProcessingMode = entity.Mode === "anonymization" ? "anonymization" : "digitization";
     let outputs: string[] = [];
     try {
       const value: unknown = JSON.parse(String(entity.Outputs ?? "[]"));
       if (Array.isArray(value)) {
-        outputs = value.filter((item): item is string => item === "content.md");
+        outputs = value.filter((item): item is string => typeof item === "string" && allowedOutputFormats(mode).includes(item));
       }
     } catch {
       outputs = [];
@@ -43,6 +46,7 @@ export async function getOwnedDocument(documentId: string, ownerId: string, tena
       documentId: String(entity.DocumentId),
       jobId: String(entity.JobId),
       ownerId: String(entity.OwnerId),
+      tenantId: String(entity.TenantId),
       originalName: String(entity.OriginalName),
       blobName: String(entity.BlobName),
       size: Number(entity.Size),
@@ -54,7 +58,14 @@ export async function getOwnedDocument(documentId: string, ownerId: string, tena
       warning: entity.Warning === undefined ? undefined : String(entity.Warning),
       operationId: entity.OperationId === undefined ? undefined : String(entity.OperationId),
       outputs,
-      sourceSha256: entity.SourceSha256 === undefined ? undefined : String(entity.SourceSha256)
+      outputEtags: mode === "anonymization" ? parsePiiOutputEtags(entity.OutputEtags) : undefined,
+      sourceSha256: entity.SourceSha256 === undefined ? undefined : String(entity.SourceSha256),
+      mode,
+      stage: entity.Stage === undefined ? undefined : String(entity.Stage),
+      technicalValidationPassed: entity.TechnicalValidationPassed === true,
+      humanReviewCompleted: entity.HumanReviewCompleted === true,
+      ocrQualityWarning: entity.OcrQualityWarning === true,
+      etag: entity.etag
     } satisfies DocumentRecord;
   }
   return null;

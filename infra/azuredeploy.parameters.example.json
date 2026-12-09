@@ -41,6 +41,18 @@
     "maxBatchDocuments": {
       "value": 100
     },
+    "appServiceSkuName": {
+      "value": "B1"
+    },
+    "enablePiiRedaction": {
+      "value": false
+    },
+    "piiMaxPages": {
+      "value": 10
+    },
+    "redactionRenderDpi": {
+      "value": 300
+    },
     "enablePrivateNetworking": {
       "value": false
     },

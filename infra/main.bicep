@@ -55,6 +55,26 @@ param maxUploadSizeMB int = 100
 @maxValue(1000)
 param maxBatchDocuments int = 100
 
+@description('App Service plan SKU. B1 preserves the existing low-cost production plan by default.')
+@allowed([
+  'B1'
+  'S1'
+])
+param appServiceSkuName string = 'B1'
+
+@description('Enable the experimental PII anonymization module. Keep disabled until the deployment is validated.')
+param enablePiiRedaction bool = false
+
+@description('Maximum pages accepted per PII document. The current validated worker limit is 10.')
+@minValue(1)
+@maxValue(10)
+param piiMaxPages int = 10
+
+@description('DPI used to rasterize PII redaction output.')
+@minValue(72)
+@maxValue(300)
+param redactionRenderDpi int = 300
+
 @description('Deploy VNet integration, Private Endpoints, and Private DNS zones for Storage and Document Intelligence.')
 param enablePrivateNetworking bool = false
 
@@ -390,8 +410,8 @@ resource appPlan 'Microsoft.Web/serverfarms@2024-11-01' = {
   name: planName
   location: location
   kind: 'linux'
-  sku: { name: 'S1', tier: 'Standard', size: 'S1', capacity: 1 }
-  properties: { reserved: true, asyncScalingEnabled: true }
+  sku: { name: appServiceSkuName, tier: appServiceSkuName == 'S1' ? 'Standard' : 'Basic', size: appServiceSkuName, capacity: 1 }
+  properties: { reserved: true, asyncScalingEnabled: appServiceSkuName == 'S1' }
 }
 
 resource authIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
@@ -451,6 +471,9 @@ resource app 'Microsoft.Web/sites@2022-03-01' = {
         { name: 'BRANDING_LOGO_PATH', value: '/branding/ministry-logo.jpeg' }
         { name: 'MAX_UPLOAD_SIZE_MB', value: string(maxUploadSizeMB) }
         { name: 'MAX_BATCH_DOCUMENTS', value: string(maxBatchDocuments) }
+        { name: 'ENABLE_PII_REDACTION', value: string(enablePiiRedaction) }
+        { name: 'PII_MAX_PAGES', value: string(piiMaxPages) }
+        { name: 'REDACTION_RENDER_DPI', value: string(redactionRenderDpi) }
         { name: 'ARCHIVE_RETENTION_HOURS', value: string(archiveRetentionHours) }
         { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: insights.properties.ConnectionString }
       ]
@@ -533,10 +556,11 @@ resource functionApp 'Microsoft.Web/sites@2022-03-01' = {
       linuxFxVersion: enablePrivateNetworking ? 'NODE|24' : null
       ftpsState: 'Disabled'
       minTlsVersion: '1.2'
+      use32BitWorkerProcess: false
       appSettings: [
         { name: 'FUNCTIONS_EXTENSION_VERSION', value: '~4' }
         { name: 'FUNCTIONS_WORKER_RUNTIME', value: 'node' }
-        { name: 'WEBSITE_NODE_DEFAULT_VERSION', value: '~22' }
+        { name: 'WEBSITE_NODE_DEFAULT_VERSION', value: '~24' }
         { name: 'FUNCTIONS_NODE_BLOCK_ON_ENTRY_POINT_ERROR', value: 'true' }
         { name: 'WEBSITE_RUN_FROM_PACKAGE', value: '${blobEndpoint}/function-packages/functions.zip' }
         { name: 'WEBSITE_RUN_FROM_PACKAGE_BLOB_MI_RESOURCE_ID', value: 'SystemAssigned' }
@@ -556,6 +580,9 @@ resource functionApp 'Microsoft.Web/sites@2022-03-01' = {
         { name: 'CONTENT_UNDERSTANDING_API_VERSION', value: '2026-06-01-preview' }
         { name: 'OPENAI_DEPLOYMENT_NAME', value: llmModelName }
         { name: 'OPENAI_API_VERSION', value: '2024-10-21' }
+        { name: 'ENABLE_PII_REDACTION', value: string(enablePiiRedaction) }
+        { name: 'PII_MAX_PAGES', value: string(piiMaxPages) }
+        { name: 'REDACTION_RENDER_DPI', value: string(redactionRenderDpi) }
         { name: 'ARCHIVE_RETENTION_HOURS', value: string(archiveRetentionHours) }
         { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: insights.properties.ConnectionString }
         { name: 'APPLICATIONINSIGHTS_AUTHENTICATION_STRING', value: 'Authorization=AAD' }

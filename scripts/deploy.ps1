@@ -6,6 +6,9 @@ param(
     [Parameter(Mandatory)][string]$Location,
     [Parameter(Mandatory)][string]$ResourceGroupName,
     [Parameter(Mandatory)][string]$EntraApplicationClientId,
+    [switch]$EnablePiiRedaction,
+    [ValidateRange(1, 10)][int]$PiiMaxPages = 10,
+    [ValidateRange(72, 300)][int]$RedactionRenderDpi = 300,
     [switch]$EnablePrivateNetworking,
     [switch]$ConfirmDeployment
 )
@@ -40,6 +43,8 @@ $common = @(
     '--template-file', $template,
     '--parameters', "environmentName=$EnvironmentName", "location=$Location",
     "tenantId=$TenantId", "entraApplicationClientId=$EntraApplicationClientId",
+    "enablePiiRedaction=$($EnablePiiRedaction.IsPresent.ToString().ToLowerInvariant())",
+    "piiMaxPages=$PiiMaxPages", "redactionRenderDpi=$RedactionRenderDpi",
     "enablePrivateNetworking=$($EnablePrivateNetworking.IsPresent.ToString().ToLowerInvariant())"
 )
 Invoke-AzChecked -Arguments (@('deployment', 'group', 'validate') + $common) -Step 'Validating Bicep deployment'
