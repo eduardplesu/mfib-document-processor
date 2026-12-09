@@ -7,7 +7,7 @@ export type PiiCategory = (typeof piiCategories)[number];
 export type DetectionSource = "azure-language" | "custom-rule" | "manual";
 
 export interface PiiSpan {
-  category: PiiCategory;
+  category: string;
   offset: number;
   length: number;
   detectionSource: Exclude<DetectionSource, "manual">;
@@ -19,7 +19,7 @@ export interface PiiDetection {
   id: string;
   documentId: string;
   pageNumber: number;
-  category: PiiCategory;
+  category: string;
   offset?: number;
   length?: number;
   confidenceScore?: number;

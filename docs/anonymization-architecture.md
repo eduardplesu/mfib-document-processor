@@ -26,7 +26,7 @@ flowchart LR
   Queue --> Worker[Azure Functions worker]
   Worker -->|Original document| CU[Content Understanding prebuilt-layout]
   CU -->|Text, spans and page coordinates| Review[(Private review artifacts)]
-  Worker -->|Romanian text chunks| Language[Azure Language Text PII]
+  Worker -->|Auto-detected language and text chunks| Language[Azure Language PII: All categories]
   Language --> Worker
   Worker -->|Deterministic Romanian rules| Review
   Web -->|Authorized page preview and decisions| Review
@@ -46,9 +46,11 @@ regional processing, and managed-identity permissions must be verified for each
 customer deployment. A successful CLI-identity Language request is not proof that
 the application managed identity is authorized.
 
-The authorized user chooses categories and output formats. Azure Language
-results are combined with bounded local rules, including checksum-aware CNP and
-IBAN detection. Uncertain detections and failed coordinate mappings require human
+The default flow detects the language of each chunk and requests all Azure
+Language PII categories. Service categories and types are stored without mapping
+them to a narrower internal allow-list. Local rules are used only for explicit
+custom identifiers. Reliable, mapped detections are approved automatically;
+low-confidence detections, OCR warnings, and failed coordinate mappings require
 review. Text spans are mapped to OCR word polygons and page dimensions; geometry
 inconsistent with the original fails closed. Review edits use blob leases and
 ETags. The review endpoint does not return the source text.
@@ -96,19 +98,19 @@ licenses and notices must also be checked in the distribution; this list is not
 a legal opinion. No AGPL PDF engine is introduced.
 
 The Linux web deployment and Windows Functions deployment require native binaries
-for their respective platforms. The Functions worker loads PII processing code on
-demand, so a disabled module does not load native image libraries at startup;
-processing or cancelling a PII job still requires the correct binaries. The
-existing CI packaging has not been validated for this mixed-platform requirement.
-The existing infrastructure also declares
-an App Service SKU that may differ from an already deployed SKU: review a
-what-if and costs before any incremental deployment. A full portable IaC update,
-deployment, managed-identity smoke test, and rollback rehearsal remain outstanding.
+for their respective platforms. CI verifies and packages the Linux PDF preview
+dependencies (`sharp`, PDF.js and `@napi-rs/canvas`) and the Windows Functions
+dependencies separately. The worker creates private page-preview PNGs once after
+upload, so the review route does not rasterize the original PDF on every request;
+the on-demand renderer remains as fallback for older artifacts. The Functions
+worker loads PII processing code on demand, so a disabled module does not load
+native image libraries at startup.
 
 ## Costs and limitations
 
 An ordinary document incurs OCR for its original and for its redacted candidate,
-plus Language requests for overlapping text chunks and for validation. Markdown
+plus language detection and PII requests for overlapping text chunks and for
+validation. Markdown
 adds another text validation pass. Retry and review cycles can increase usage;
 storage and Functions execution also contribute. Calculate actual costs using the
 target region, meter and observed volumes from the official
@@ -119,9 +121,9 @@ target region, meter and observed volumes from the official
 pages. No regional cost estimate has been validated for this implementation.
 
 The existing digitization and anonymization flows do not yet share OCR results.
-Automatic language detection, user-defined regular expressions, contextual
-Foundry detection, automatic signature/photo detection, and dedicated cost
-telemetry are not implemented. Mark visual regions manually. Large-volume
+User-defined regular expressions, contextual Foundry detection, automatic
+signature/photo detection, and dedicated cost telemetry are not implemented.
+Mark visual regions manually. Large-volume
 production support, live cross-tenant authorization, and complete malware or
 prompt-injection testing remain unverified. Customers remain responsible for
 choosing a disclosure policy and reviewing results.

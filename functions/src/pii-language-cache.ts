@@ -1,6 +1,6 @@
 import type { ContainerClient } from "@azure/storage-blob";
 import { detectLanguagePii, type PiiCacheScope } from "../../src/lib/pii/language";
-import type { PiiCategory, PiiSpan } from "../../src/lib/pii/types";
+import type { PiiSpan } from "../../src/lib/pii/types";
 
 function isConflict(error: unknown): boolean {
   return error instanceof Error && "statusCode" in error && error.statusCode === 412;
@@ -24,7 +24,6 @@ export async function detectWithStoredChunks(options: {
   prefix: string;
   endpoint: string;
   text: string;
-  categories: readonly PiiCategory[];
   confidenceThreshold: number;
   getAccessToken: () => Promise<string>;
   cacheScope: PiiCacheScope;

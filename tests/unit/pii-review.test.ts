@@ -51,6 +51,6 @@ describe("PII review", () => {
       categories: ["Custom"], exportPdf: true, customIdentifiers: ["x".repeat(129)]
     }).success).toBe(false);
     expect(piiSettingsSchema.parse({ categories: ["Person"] }))
-      .toMatchObject({ exportPdf: true, exportMarkdown: false, exportReport: true, requireManualReview: true });
+      .toMatchObject({ exportPdf: true, exportMarkdown: false, exportReport: true, requireManualReview: false });
   });
 });

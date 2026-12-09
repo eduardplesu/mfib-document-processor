@@ -1,13 +1,15 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element */
+
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { polygonBounds } from "@/lib/pii/geometry";
-import { categoryLabels } from "./pii-ui";
+import { categoryLabel } from "./pii-ui";
 
 type Detection = {
   id: string;
   pageNumber: number;
-  category: keyof typeof categoryLabels;
+  category: string;
   confidenceScore?: number;
   detectionSource: "azure-language" | "custom-rule" | "manual";
   polygons: number[][];
@@ -62,6 +64,9 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
   const [fitPage, setFitPage] = useState(false);
   const [sanitized, setSanitized] = useState(false);
   const [maskDetections, setMaskDetections] = useState(true);
+  const [showAllDetections, setShowAllDetections] = useState(false);
+  const [previewError, setPreviewError] = useState(false);
+  const [previewVersion, setPreviewVersion] = useState(0);
   const [manualMode, setManualMode] = useState(false);
   const [rectangle, setRectangle] = useState<Rectangle>({ left: 10, top: 10, width: 20, height: 10 });
   const [draft, setDraft] = useState<{ start: Point; end: Point } | null>(null);
@@ -84,6 +89,10 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
     });
     return () => { active = false; };
   }, [load]);
+
+  useEffect(() => {
+    setPreviewError(false);
+  }, [page, sanitized]);
 
   async function mutate(changes: unknown) {
     if (!data) return;
@@ -183,6 +192,10 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
   const visible = data?.detections.filter((item) =>
     item.pageNumber === page && (category === "all" || item.category === category) &&
     (item.confidenceScore === undefined || item.confidenceScore >= minimumConfidence)) ?? [];
+  const reviewItems = data?.detections.filter((item) =>
+    (showAllDetections || item.status === "pending" || item.mappingStatus === "unmapped") &&
+    (category === "all" || item.category === category) &&
+    (item.confidenceScore === undefined || item.confidenceScore >= minimumConfidence)) ?? [];
   const unresolved = data?.detections.filter((item) => item.status === "pending") ?? [];
   const currentPage = data?.pages[page - 1];
   const editable = data?.document.status === "review";
@@ -225,16 +238,23 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
           </div>
           <div className="pii-page-scroll">
             <div className="pii-page" style={{ width: pageWidth }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/api/pii/documents/${documentId}/pages/${page}${sanitized ? "?sanitized=1" : ""}`}
-                alt={`Pagina ${page} a documentului ${sanitized ? "anonimizat" : "original"}`} draggable={false} />
+              {previewError ? <div className="pii-preview-error" role="alert">
+                <p>Previzualizarea paginii nu a putut fi încărcată.</p>
+                <button type="button" className="button secondary"
+                  onClick={() => { setPreviewError(false); setPreviewVersion((value) => value + 1); }}>
+                  Încearcă din nou
+                </button>
+              </div> : <img key={`${page}-${sanitized}-${previewVersion}`}
+                src={`/api/pii/documents/${documentId}/pages/${page}?v=${previewVersion}${sanitized ? "&sanitized=1" : ""}`}
+                alt={`Pagina ${page} a documentului ${sanitized ? "anonimizat" : "original"}`} draggable={false}
+                onError={() => setPreviewError(true)} />}
               {!sanitized && <div className={`pii-overlay ${manualMode ? "pii-drawing" : ""} ${maskDetections ? "pii-mask-preview" : ""}`}
                 onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag}
                 onPointerCancel={() => { dragStart.current = null; setDraft(null); }}>
                 {visible.flatMap((item) => item.polygons.map((polygon, index) => {
                   const bounds = polygonBounds(polygon);
-                  return <button type="button" key={`${item.id}-${index}`} title={categoryLabels[item.category]}
-                    aria-label={`${categoryLabels[item.category]}: ${statusLabels[item.status]}`}
+                  return <button type="button" key={`${item.id}-${index}`} title={categoryLabel(item.category)}
+                    aria-label={`${categoryLabel(item.category)}: ${statusLabels[item.status]}`}
                     className={`pii-region pii-region-${item.status} ${item.reviewRequired ? "pii-region-attention" : ""} ${item.detectionSource === "manual" ? "pii-region-manual" : ""} ${selectedId === item.id ? "pii-region-selected" : ""}`}
                     style={{ left: `${bounds.left * 100}%`, top: `${bounds.top * 100}%`,
                       width: `${(bounds.right - bounds.left) * 100}%`, height: `${(bounds.bottom - bounds.top) * 100}%` }}
@@ -271,7 +291,8 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
           <label>Filtrează categoria
             <select value={category} onChange={(event) => setCategory(event.target.value)}>
               <option value="all">Toate categoriile</option>
-              {Object.entries(categoryLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+              {[...new Set(data.detections.map((item) => item.category))].sort().map((key) =>
+                <option value={key} key={key}>{categoryLabel(key)}</option>)}
             </select>
           </label>
           <label>Încredere minimă: {Math.round(minimumConfidence * 100)}%
@@ -280,15 +301,17 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
           </label>
           <button type="button" className="button secondary" disabled={!unresolved.length}
             onClick={() => choose(unresolved[0])}>Următoarea detecție nerezolvată</button>
+          <button type="button" className="button secondary" onClick={() => setShowAllDetections(!showAllDetections)}>
+            {showAllDetections ? "Arată doar excepțiile" : `Arată toate (${data.detections.length})`}
+          </button>
           {editable && <button type="button" className="button secondary" disabled={busy || !unresolved.some((item) => item.mappingStatus === "mapped")}
             onClick={() => void mutate({ decisions: unresolved.filter((item) => item.mappingStatus === "mapped")
               .map((item) => ({ id: item.id, status: "approved" })) })}>Aprobă zonele poziționate</button>}
           <div className="pii-detection-list">
-            {data.detections.filter((item) => (category === "all" || item.category === category) &&
-              (item.confidenceScore === undefined || item.confidenceScore >= minimumConfidence)).map((item) =>
+            {reviewItems.map((item) =>
               <div className={`pii-detection ${selectedId === item.id ? "pii-detection-selected" : ""}`} key={item.id}>
                 <button type="button" className="output-link" onClick={() => choose(item)}>
-                  {categoryLabels[item.category]} · {item.pageNumber ? `pagina ${item.pageNumber}` : "pagină neidentificată"}
+                  {categoryLabel(item.category)} · {item.pageNumber ? `pagina ${item.pageNumber}` : "pagină neidentificată"}
                 </button>
                 <small>{statusLabels[item.status]}
                   {item.reviewRequired ? " · necesită atenție" : ""}{item.mappingStatus === "unmapped" ? " · zonă nepoziționată" : ""}

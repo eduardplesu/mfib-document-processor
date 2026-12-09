@@ -1,22 +1,10 @@
 import { createHash } from "node:crypto";
-import { deduplicateSpans, type PiiCategory, type PiiSpan } from "./types";
+import { deduplicateSpans, type PiiSpan } from "./types";
 
-const azureCategories: Partial<Record<PiiCategory, string>> = {
-  Person: "Person",
-  CNP: "ROPersonalNumericalCode",
-  Address: "Address",
-  PhoneNumber: "PhoneNumber",
-  Email: "Email",
-  IBAN: "InternationalBankingAccountNumber",
-  DateOfBirth: "DateOfBirth",
-  DocumentExpiry: "ExpirationDate",
-  Passport: "PassportNumber",
-  VehicleRegistration: "LicensePlate"
-};
-const azureToCategory = new Map(Object.entries(azureCategories).map(([category, azure]) => [azure, category as PiiCategory]));
 const maxChunkLength = 4000;
 const overlapLength = 200;
 const maxBatchSize = 5;
+const piiApiVersion = "2026-05-01";
 
 export interface TextChunk {
   offset: number;
@@ -65,13 +53,12 @@ type AzureEntity = {
   category?: unknown; type?: unknown; offset?: unknown; length?: unknown;
   text?: unknown; confidenceScore?: unknown
 };
-type AzureDocument = { id?: unknown; entities?: unknown };
+type AzureDocument = { id?: unknown; entities?: unknown; detectedLanguage?: unknown };
 type AzureResponse = { kind?: unknown; results?: { documents?: unknown; errors?: unknown } };
 
 export interface DetectLanguageOptions {
   endpoint: string;
   text: string;
-  categories: readonly PiiCategory[];
   getAccessToken: () => Promise<string>;
   confidenceThreshold?: number;
   language?: string;
@@ -91,10 +78,8 @@ export async function detectLanguagePii(options: DetectLanguageOptions): Promise
   }
   const url = new URL("/language/:analyze-text", options.endpoint);
   if (url.protocol !== "https:") throw new Error("Azure Language requires an HTTPS endpoint.");
-  url.searchParams.set("api-version", "2026-05-01");
-  const selected = new Set(options.categories);
-  const requested = [...new Set(options.categories.flatMap((category) => azureCategories[category] ?? []))];
-  if (requested.length === 0 || !options.text.trim()) return [];
+  url.searchParams.set("api-version", piiApiVersion);
+  if (!options.text.trim()) return [];
   if ((options.cachedChunks || options.onChunkComplete || options.onBatchStart || options.onBatchComplete) &&
       (!options.cacheScope || !options.cacheScope.ownerId || !options.cacheScope.tenantId ||
        !options.cacheScope.documentId || !options.cacheScope.analyzerVersion ||
@@ -108,13 +93,13 @@ export async function detectLanguagePii(options: DetectLanguageOptions): Promise
   for (const [index, chunk] of chunks.entries()) {
     const cacheKey = options.cacheScope ? createHash("sha256").update(JSON.stringify({
       scope: options.cacheScope, offset: chunk.offset, text: chunk.text,
-      categories: [...requested].sort(), threshold, language: options.language ?? "ro",
-      apiVersion: "2026-05-01", stringIndexType: "Utf16CodeUnit"
+      piiCategories: ["All"], threshold, language: options.language ?? "auto",
+      apiVersion: piiApiVersion, stringIndexType: "Utf16CodeUnit"
     })).digest("hex") : undefined;
     const cached = cacheKey ? options.cachedChunks?.get(cacheKey) : undefined;
     if (cached) {
       for (const span of cached) {
-        if (!selected.has(span.category) || span.detectionSource !== "azure-language" ||
+        if (typeof span.category !== "string" || !span.category.trim() || span.detectionSource !== "azure-language" ||
             !Number.isSafeInteger(span.offset) || !Number.isSafeInteger(span.length) || span.length <= 0 ||
             span.offset < chunk.offset || span.offset + span.length > chunk.offset + chunk.text.length ||
             typeof span.confidenceScore !== "number" || !Number.isFinite(span.confidenceScore) ||
@@ -139,14 +124,19 @@ export async function detectLanguagePii(options: DetectLanguageOptions): Promise
         return chunk.cacheKey;
       }));
     }
+    const languageById = options.language
+      ? new Map(batch.map((chunk) => [chunk.id, options.language!]))
+      : await detectLanguages(url, batch, options.fetchImpl ?? fetch, options.getAccessToken, options.signal);
     const response = await fetchWithRetry(options.fetchImpl ?? fetch, url, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({
         kind: "PiiEntityRecognition",
-        parameters: { modelVersion: "latest", stringIndexType: "Utf16CodeUnit", piiCategories: requested },
+        parameters: { modelVersion: "latest", stringIndexType: "Utf16CodeUnit", piiCategories: ["All"] },
         analysisInput: {
-          documents: batch.map((chunk) => ({ id: chunk.id, language: options.language ?? "ro", text: chunk.text }))
+          documents: batch.map((chunk) => ({
+            id: chunk.id, language: languageById.get(chunk.id) ?? "ro", text: chunk.text
+          }))
         }
       }),
       signal: options.signal,
@@ -166,10 +156,10 @@ export async function detectLanguagePii(options: DetectLanguageOptions): Promise
       }
       const chunkSpans: PiiSpan[] = [];
       for (const entity of matches[0].entities as AzureEntity[]) {
-        const category =
-          (typeof entity.type === "string" ? azureToCategory.get(entity.type) : undefined) ??
-          (typeof entity.category === "string" ? azureToCategory.get(entity.category) : undefined);
-        if (!category || !selected.has(category)) continue;
+        const category = typeof entity.type === "string" && entity.type.trim()
+          ? entity.type
+          : typeof entity.category === "string" ? entity.category : "";
+        if (!category) throw new Error("Azure Language returned an entity without a category.");
         if (!Number.isSafeInteger(entity.offset) || !Number.isSafeInteger(entity.length) ||
             typeof entity.offset !== "number" || entity.offset < 0 ||
             typeof entity.length !== "number" || entity.length <= 0 ||
@@ -194,6 +184,46 @@ export async function detectLanguagePii(options: DetectLanguageOptions): Promise
     if (options.onBatchComplete) await options.onBatchComplete();
   }
   return deduplicateSpans(spans);
+}
+
+async function detectLanguages(
+  url: URL,
+  chunks: readonly (TextChunk & { id: string })[],
+  fetchImpl: typeof fetch,
+  getAccessToken: () => Promise<string>,
+  signal?: AbortSignal
+): Promise<Map<string, string>> {
+  const token = await getAccessToken();
+  if (!token) throw new Error("Could not obtain an Azure Language access token.");
+  const response = await fetchWithRetry(fetchImpl, url, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      kind: "LanguageDetection",
+      parameters: { modelVersion: "latest" },
+      analysisInput: {
+        documents: chunks.map((chunk) => ({ id: chunk.id, text: chunk.text }))
+      }
+    }),
+    signal,
+    redirect: "error"
+  });
+  const payload = await response.json() as AzureResponse;
+  if (payload.kind !== "LanguageDetectionResults" || !payload.results ||
+      !Array.isArray(payload.results.documents) || !Array.isArray(payload.results.errors) ||
+      payload.results.errors.length !== 0 || payload.results.documents.length !== chunks.length) {
+    throw new Error("Azure Language returned an incomplete language-detection result.");
+  }
+  const languages = new Map<string, string>();
+  for (const document of payload.results.documents as AzureDocument[]) {
+    if (typeof document.id !== "string" || typeof document.detectedLanguage !== "object" ||
+        document.detectedLanguage === null || !("iso6391Name" in document.detectedLanguage) ||
+        typeof document.detectedLanguage.iso6391Name !== "string") {
+      throw new Error("Azure Language returned an invalid detected language.");
+    }
+    languages.set(document.id, document.detectedLanguage.iso6391Name);
+  }
+  return languages;
 }
 
 async function fetchWithRetry(fetchImpl: typeof fetch, url: URL, init: RequestInit): Promise<Response> {

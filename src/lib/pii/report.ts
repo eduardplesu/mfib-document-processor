@@ -1,4 +1,4 @@
-import { piiCategories, type PiiCategory, type PiiDetection } from "./types";
+import type { PiiDetection } from "./types";
 
 const warningCodes = [
   "LOW_OCR_CONFIDENCE", "UNMAPPED_DETECTION", "HUMAN_REVIEW_REQUIRED",
@@ -9,7 +9,7 @@ export type RedactionWarning = (typeof warningCodes)[number];
 export function buildRedactionReport(input: {
   jobId: string;
   documentId: string;
-  categories: readonly PiiCategory[];
+  categories: readonly string[];
   detections: readonly PiiDetection[];
   humanReviewCompleted: boolean;
   technicalValidationPassed: boolean;
@@ -17,7 +17,7 @@ export function buildRedactionReport(input: {
 }) {
   const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (!guid.test(input.jobId) || !guid.test(input.documentId) ||
-      input.categories.some((category) => !piiCategories.includes(category)) ||
+      input.categories.some((category) => !category.trim() || category.length > 128) ||
       input.warnings.some((warning) => !warningCodes.includes(warning)) ||
       input.detections.some((detection) => detection.documentId !== input.documentId)) {
     throw new Error("Invalid redaction report metadata.");
