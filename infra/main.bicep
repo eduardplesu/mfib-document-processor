@@ -471,7 +471,7 @@ resource app 'Microsoft.Web/sites@2022-03-01' = {
         { name: 'BRANDING_LOGO_PATH', value: '/branding/ministry-logo.jpeg' }
         { name: 'MAX_UPLOAD_SIZE_MB', value: string(maxUploadSizeMB) }
         { name: 'MAX_BATCH_DOCUMENTS', value: string(maxBatchDocuments) }
-        { name: 'ENABLE_PII_REDACTION', value: string(enablePiiRedaction) }
+        { name: 'ENABLE_PII_REDACTION', value: enablePiiRedaction ? 'true' : 'false' }
         { name: 'PII_MAX_PAGES', value: string(piiMaxPages) }
         { name: 'REDACTION_RENDER_DPI', value: string(redactionRenderDpi) }
         { name: 'ARCHIVE_RETENTION_HOURS', value: string(archiveRetentionHours) }
@@ -580,7 +580,7 @@ resource functionApp 'Microsoft.Web/sites@2022-03-01' = {
         { name: 'CONTENT_UNDERSTANDING_API_VERSION', value: '2026-06-01-preview' }
         { name: 'OPENAI_DEPLOYMENT_NAME', value: llmModelName }
         { name: 'OPENAI_API_VERSION', value: '2024-10-21' }
-        { name: 'ENABLE_PII_REDACTION', value: string(enablePiiRedaction) }
+        { name: 'ENABLE_PII_REDACTION', value: enablePiiRedaction ? 'true' : 'false' }
         { name: 'PII_MAX_PAGES', value: string(piiMaxPages) }
         { name: 'REDACTION_RENDER_DPI', value: string(redactionRenderDpi) }
         { name: 'ARCHIVE_RETENTION_HOURS', value: string(archiveRetentionHours) }

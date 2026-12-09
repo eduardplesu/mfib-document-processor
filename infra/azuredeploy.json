@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.46.1.21595",
-      "templateHash": "2467508011597292778"
+      "templateHash": "7817841211377624370"
     }
   },
   "parameters": {
@@ -1017,7 +1017,7 @@
             },
             {
               "name": "ENABLE_PII_REDACTION",
-              "value": "[string(parameters('enablePiiRedaction'))]"
+              "value": "[if(parameters('enablePiiRedaction'), 'true', 'false')]"
             },
             {
               "name": "PII_MAX_PAGES",
@@ -1242,7 +1242,7 @@
             },
             {
               "name": "ENABLE_PII_REDACTION",
-              "value": "[string(parameters('enablePiiRedaction'))]"
+              "value": "[if(parameters('enablePiiRedaction'), 'true', 'false')]"
             },
             {
               "name": "PII_MAX_PAGES",
