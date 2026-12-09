@@ -63,6 +63,12 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build --workspace @mfib/document-functions
+      - name: Verify Linux App Service native dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          compgen -G 'node_modules/@img/sharp-linux-x64/lib/sharp-linux-x64-*.node' >/dev/null
+          test -f node_modules/@napi-rs/canvas-linux-x64-gnu/skia.linux-x64-gnu.node
       - name: Package and validate Windows Functions artifact
         shell: bash
         run: |
@@ -105,6 +111,12 @@ jobs:
           cp -R .next/standalone/. "$stage/"
           cp -R .next/static/. "$stage/.next/static/"
           cp -R public "$stage/public"
+          mkdir -p "$stage/node_modules/@napi-rs"
+          cp -R node_modules/pdfjs-dist "$stage/node_modules/"
+          cp -R node_modules/@napi-rs/canvas "$stage/node_modules/@napi-rs/"
+          cp -R node_modules/@napi-rs/canvas-linux-x64-gnu "$stage/node_modules/@napi-rs/"
+          test -f "$stage/node_modules/pdfjs-dist/legacy/build/pdf.mjs"
+          test -f "$stage/node_modules/@napi-rs/canvas-linux-x64-gnu/skia.linux-x64-gnu.node"
           (cd "$stage" && zip -qr "$RUNNER_TEMP/webapp.zip" .)
           az webapp deploy --resource-group '${{ inputs.resourceGroupName }}' --name '${{ steps.infra.outputs.appName }}' --src-path "$RUNNER_TEMP/webapp.zip" --type zip
       - name: Deploy Functions
