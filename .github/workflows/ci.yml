@@ -32,6 +32,12 @@ jobs:
           cp -R .next/standalone/. "$RUNNER_TEMP/webapp/"
           cp -R .next/static/. "$RUNNER_TEMP/webapp/.next/static/"
           cp -R public "$RUNNER_TEMP/webapp/public"
+          mkdir -p "$RUNNER_TEMP/webapp/node_modules/@napi-rs"
+          cp -R node_modules/pdfjs-dist "$RUNNER_TEMP/webapp/node_modules/"
+          cp -R node_modules/@napi-rs/canvas "$RUNNER_TEMP/webapp/node_modules/@napi-rs/"
+          cp -R node_modules/@napi-rs/canvas-linux-x64-gnu "$RUNNER_TEMP/webapp/node_modules/@napi-rs/"
+          test -f "$RUNNER_TEMP/webapp/node_modules/pdfjs-dist/legacy/build/pdf.mjs"
+          test -f "$RUNNER_TEMP/webapp/node_modules/@napi-rs/canvas-linux-x64-gnu/skia.linux-x64-gnu.node"
           (cd "$RUNNER_TEMP/webapp" && zip -qr "$RUNNER_TEMP/webapp-linux-x64.zip" .)
       - uses: actions/upload-artifact@v4
         with:
