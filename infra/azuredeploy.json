@@ -4,8 +4,8 @@
   "metadata": {
     "_generator": {
       "name": "bicep",
-      "version": "0.49.2.45890",
-      "templateHash": "9341454966259650716"
+      "version": "0.46.1.21595",
+      "templateHash": "11771236713619139500"
     }
   },
   "parameters": {
@@ -113,6 +113,31 @@
       "maxValue": 1000,
       "metadata": {
         "description": "Maximum number of documents allowed per batch upload."
+      }
+    },
+    "enablePiiRedaction": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Enable the experimental PII anonymization module. Keep disabled until the deployment is validated."
+      }
+    },
+    "piiMaxPages": {
+      "type": "int",
+      "defaultValue": 10,
+      "minValue": 1,
+      "maxValue": 10,
+      "metadata": {
+        "description": "Maximum pages accepted per PII document. The current validated worker limit is 10."
+      }
+    },
+    "redactionRenderDpi": {
+      "type": "int",
+      "defaultValue": 300,
+      "minValue": 72,
+      "maxValue": 300,
+      "metadata": {
+        "description": "DPI used to rasterize PII redaction output."
       }
     },
     "enablePrivateNetworking": {
@@ -980,6 +1005,18 @@
               "value": "[string(parameters('maxBatchDocuments'))]"
             },
             {
+              "name": "ENABLE_PII_REDACTION",
+              "value": "[string(parameters('enablePiiRedaction'))]"
+            },
+            {
+              "name": "PII_MAX_PAGES",
+              "value": "[string(parameters('piiMaxPages'))]"
+            },
+            {
+              "name": "REDACTION_RENDER_DPI",
+              "value": "[string(parameters('redactionRenderDpi'))]"
+            },
+            {
               "name": "ARCHIVE_RETENTION_HOURS",
               "value": "[string(parameters('archiveRetentionHours'))]"
             },
@@ -1102,6 +1139,7 @@
           "linuxFxVersion": "[if(parameters('enablePrivateNetworking'), 'NODE|24', null())]",
           "ftpsState": "Disabled",
           "minTlsVersion": "1.2",
+          "use32BitWorkerProcess": false,
           "appSettings": [
             {
               "name": "FUNCTIONS_EXTENSION_VERSION",
@@ -1113,7 +1151,7 @@
             },
             {
               "name": "WEBSITE_NODE_DEFAULT_VERSION",
-              "value": "~22"
+              "value": "~24"
             },
             {
               "name": "FUNCTIONS_NODE_BLOCK_ON_ENTRY_POINT_ERROR",
@@ -1190,6 +1228,18 @@
             {
               "name": "OPENAI_API_VERSION",
               "value": "2024-10-21"
+            },
+            {
+              "name": "ENABLE_PII_REDACTION",
+              "value": "[string(parameters('enablePiiRedaction'))]"
+            },
+            {
+              "name": "PII_MAX_PAGES",
+              "value": "[string(parameters('piiMaxPages'))]"
+            },
+            {
+              "name": "REDACTION_RENDER_DPI",
+              "value": "[string(parameters('redactionRenderDpi'))]"
             },
             {
               "name": "ARCHIVE_RETENTION_HOURS",

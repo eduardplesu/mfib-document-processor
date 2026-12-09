@@ -4,10 +4,11 @@
 
 The anonymization module is an experimental, opt-in implementation. It is disabled
 unless `ENABLE_PII_REDACTION=true` is set for both the web application and the
-Functions worker. The current infrastructure templates and deployment workflow do
-not yet configure or validate this capability. Do not enable it in production until
-the deployment, platform-native dependencies, permissions, and end-to-end privacy
-checks have been validated in the target environment.
+Functions worker. The Bicep template, deployment script, and GitHub workflow now
+expose this setting, but default it to false. This is a safe default for new or
+unreviewed deployments, not a decision to omit the PII feature. Enable it
+explicitly for the intended environment only after runtime, native dependencies,
+permissions, and end-to-end privacy checks pass there.
 
 The default worker limit is 10 pages per document (`PII_MAX_PAGES`); the default
 rendering resolution is 300 DPI (`REDACTION_RENDER_DPI`). These are application
