@@ -80,7 +80,7 @@ jobs:
           rm -f "$package/node_modules/@mfib/document-functions"
           cp functions/host.json functions/package.json "$package/"
           cp -R functions/dist "$package/"
-          (cd "$package" && node -e "require.resolve('@napi-rs/canvas-win32-x64-msvc'); require.resolve('@img/sharp-win32-x64')")
+          (cd "$package" && node -e "require('sharp'); require('@napi-rs/canvas')")
           (cd "$package" && zip -qr "$RUNNER_TEMP/functions.zip" .)
       - name: Review and deploy infrastructure
         id: infra

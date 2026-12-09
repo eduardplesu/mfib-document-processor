@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.46.1.21595",
-      "templateHash": "11771236713619139500"
+      "templateHash": "2467508011597292778"
     }
   },
   "parameters": {
@@ -113,6 +113,17 @@
       "maxValue": 1000,
       "metadata": {
         "description": "Maximum number of documents allowed per batch upload."
+      }
+    },
+    "appServiceSkuName": {
+      "type": "string",
+      "defaultValue": "B1",
+      "allowedValues": [
+        "B1",
+        "S1"
+      ],
+      "metadata": {
+        "description": "App Service plan SKU. B1 preserves the existing low-cost production plan by default."
       }
     },
     "enablePiiRedaction": {
@@ -844,14 +855,14 @@
       "location": "[parameters('location')]",
       "kind": "linux",
       "sku": {
-        "name": "S1",
-        "tier": "Standard",
-        "size": "S1",
+        "name": "[parameters('appServiceSkuName')]",
+        "tier": "[if(equals(parameters('appServiceSkuName'), 'S1'), 'Standard', 'Basic')]",
+        "size": "[parameters('appServiceSkuName')]",
         "capacity": 1
       },
       "properties": {
         "reserved": true,
-        "asyncScalingEnabled": true
+        "asyncScalingEnabled": "[equals(parameters('appServiceSkuName'), 'S1')]"
       }
     },
     {

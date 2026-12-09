@@ -55,6 +55,13 @@ param maxUploadSizeMB int = 100
 @maxValue(1000)
 param maxBatchDocuments int = 100
 
+@description('App Service plan SKU. B1 preserves the existing low-cost production plan by default.')
+@allowed([
+  'B1'
+  'S1'
+])
+param appServiceSkuName string = 'B1'
+
 @description('Enable the experimental PII anonymization module. Keep disabled until the deployment is validated.')
 param enablePiiRedaction bool = false
 
@@ -403,8 +410,8 @@ resource appPlan 'Microsoft.Web/serverfarms@2024-11-01' = {
   name: planName
   location: location
   kind: 'linux'
-  sku: { name: 'S1', tier: 'Standard', size: 'S1', capacity: 1 }
-  properties: { reserved: true, asyncScalingEnabled: true }
+  sku: { name: appServiceSkuName, tier: appServiceSkuName == 'S1' ? 'Standard' : 'Basic', size: appServiceSkuName, capacity: 1 }
+  properties: { reserved: true, asyncScalingEnabled: appServiceSkuName == 'S1' }
 }
 
 resource authIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {

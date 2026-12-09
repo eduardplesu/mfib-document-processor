@@ -13,6 +13,7 @@ param documentRetentionDays = 90
 param archiveRetentionHours = 24
 param maxUploadSizeMB = 100
 param maxBatchDocuments = 100
+param appServiceSkuName = 'B1'
 param enablePiiRedaction = false
 param piiMaxPages = 10
 param redactionRenderDpi = 300

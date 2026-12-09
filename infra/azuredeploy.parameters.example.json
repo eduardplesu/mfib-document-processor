@@ -41,6 +41,9 @@
     "maxBatchDocuments": {
       "value": 100
     },
+    "appServiceSkuName": {
+      "value": "B1"
+    },
     "enablePiiRedaction": {
       "value": false
     },
