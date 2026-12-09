@@ -13,7 +13,8 @@ type UploadIntent = {
 type Archive = { archiveId: string; status: string; downloadUrl?: string };
 
 const categorySupport: Record<PiiCategory, string> = {
-  Person: "Azure Language", CNP: "Azure Language; regulă locală cu sumă de control ca fallback",
+  Person: "Azure Language; etichete de act de identitate doar ca fallback",
+  CNP: "Azure Language; regulă locală cu sumă de control ca fallback",
   Address: "Azure Language", PhoneNumber: "Azure Language; reguli locale ca fallback",
   Email: "Azure Language; reguli locale ca fallback",
   IBAN: "Azure Language; verificare locală a formatului/checksum",

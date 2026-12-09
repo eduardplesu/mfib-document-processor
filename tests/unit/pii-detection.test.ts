@@ -13,6 +13,15 @@ function fictionalCnp(): string {
 }
 
 describe("Romanian PII detection", () => {
+  it("uses identity-card field labels as an Azure fallback for names", () => {
+    const text = "Nume/Name POPESCU RAZVAN\nPrenume/Given names ANDREI MIHAI\nTotal 1250";
+    const spans = detectCustomPii(text, ["Person"]);
+    expect(spans.map((span) => text.slice(span.offset, span.offset + span.length))).toEqual([
+      "POPESCU RAZVAN", "ANDREI MIHAI"
+    ]);
+    expect(spans.every((span) => span.reviewRequired)).toBe(true);
+  });
+
   it("validates CNP checksums while retaining uncertain labelled or plausible matches", () => {
     const valid = fictionalCnp();
     const invalid = valid.slice(0, -1) + String((Number(valid.at(-1)) + 1) % 10);

@@ -61,6 +61,26 @@ export function detectCustomPii(
     spans.push({ category, offset, length, detectionSource: "custom-rule", reviewRequired });
   };
 
+  if (selected.has("Person")) {
+    const word = String.raw`\p{Lu}[\p{Ll}\p{Lu}\p{M}'’.-]*`;
+    const patterns = [
+      new RegExp(
+        `(?:^|[\\r\\n])\\s*(?:Nume|NUME|Nom|NOM|Surname|SURNAME)(?:\\s*\\/\\s*(?:Nom|Name|Surname))?\\s*[:#-]?\\s+(${word}(?:[ \\t]+${word}){0,3})`,
+        "gu"
+      ),
+      new RegExp(
+        `(?:^|[\\r\\n])\\s*(?:Prenume|PRENUME|Prénom|Given[ \\t]+names?)(?:\\s*\\/\\s*(?:Prénom|Given[ \\t]+names?))?\\s*[:#-]?\\s+(${word}(?:[ \\t]+${word}){0,3})`,
+        "gu"
+      )
+    ];
+    for (const pattern of patterns) {
+      for (const match of text.matchAll(pattern)) {
+        const value = match[1];
+        add("Person", match.index + match[0].lastIndexOf(value), value.length, true);
+      }
+    }
+  }
+
   if (selected.has("CNP")) {
     for (const match of text.matchAll(/(?<!\d)\d{13}(?!\d)/g)) {
       const value = match[0];
