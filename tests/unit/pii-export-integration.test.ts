@@ -205,4 +205,22 @@ describe("PII export integration", () => {
     }));
     expect([...mocks.blobs.keys()].some((key) => key.startsWith("outputs:"))).toBe(false);
   }, 30_000);
+
+  it("does not block export for a residual that is already inside an approved mask", async () => {
+    await beginPiiExport(deps, job, { ...mocks.document }, settings, checkActive);
+    mocks.read.mockResolvedValue({
+      status: "succeeded",
+      payload: validationResult(email, "D(1,15,45,75,45,75,55,15,55)")
+    });
+    mocks.detect.mockResolvedValueOnce([{
+      category: "Email", offset: 0, length: email.length, detectionSource: "azure-language",
+      confidenceScore: 0.99, reviewRequired: false
+    }]);
+    await finishPiiValidation(deps, job, { ...mocks.document }, settings, checkActive);
+    expect(mocks.document).toMatchObject({
+      Status: "completed", TechnicalValidationPassed: true,
+      HumanReviewCompleted: true
+    });
+    expect([...mocks.blobs.keys()].some((key) => key.startsWith("outputs:"))).toBe(true);
+  }, 30_000);
 });

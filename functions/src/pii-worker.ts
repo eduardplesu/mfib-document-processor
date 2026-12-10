@@ -203,7 +203,7 @@ async function detect(
   ]);
   let detections = mapPiiToLayout(layout, combined);
   const hasQualityWarnings = layout.hasWarnings || !layout.content.trim() || layout.pages.some((page) =>
-    !page.reliable || page.words.length === 0 || page.words.some((word) => word.confidence !== undefined && word.confidence < 0.75)
+    !page.reliable || page.words.length === 0
   );
   detections = detections.map((item) => ({
     ...item,
