@@ -151,7 +151,7 @@ export function sanitizeMarkdown(
     for (const word of words) {
       ranges.push({ start: word.offset, end: word.offset + word.length, category: detection.category });
     }
-    if (detection.detectionSource !== "manual") {
+    if (!["manual", "validation"].includes(detection.detectionSource)) {
       if (typeof detection.offset !== "number" || !Number.isSafeInteger(detection.offset) || detection.offset < 0 ||
           typeof detection.length !== "number" || !Number.isSafeInteger(detection.length) || detection.length <= 0 ||
           detection.offset + detection.length > layout.content.length) {

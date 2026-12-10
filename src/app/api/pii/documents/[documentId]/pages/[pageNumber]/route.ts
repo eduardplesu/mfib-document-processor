@@ -44,14 +44,20 @@ export async function GET(request: NextRequest, { params }: Context) {
     }
     let bytes: Buffer;
     if (sanitized) {
-      if (document.status !== "completed" || !document.technicalValidationPassed || !document.outputs?.includes("redacted.pdf")) {
-        return Response.json({ error: "Previzualizarea anonimizată nu este disponibilă." }, { status: 409 });
+      if (document.status === "review" && document.validationPreviewAvailable && document.exportAttempt) {
+        bytes = await getBlobService().getContainerClient(config.resultsContainer)
+          .getBlobClient(`${piiArtifactPrefix(document.jobId, documentId)}exports/${document.exportAttempt}/candidate.pdf`)
+          .downloadToBuffer();
+      } else {
+        if (document.status !== "completed" || !document.technicalValidationPassed || !document.outputs?.includes("redacted.pdf")) {
+          return Response.json({ error: "Previzualizarea anonimizată nu este disponibilă." }, { status: 409 });
+        }
+        const etag = document.outputEtags?.["redacted.pdf"];
+        if (!etag) return Response.json({ error: "Integritatea rezultatului nu poate fi verificată." }, { status: 409 });
+        bytes = await getBlobService().getContainerClient(config.outputsContainer)
+          .getBlobClient(`${document.jobId}/${documentId}/document.redacted.pdf`)
+          .downloadToBuffer(0, undefined, { conditions: { ifMatch: etag } });
       }
-      const etag = document.outputEtags?.["redacted.pdf"];
-      if (!etag) return Response.json({ error: "Integritatea rezultatului nu poate fi verificată." }, { status: 409 });
-      bytes = await getBlobService().getContainerClient(config.outputsContainer)
-        .getBlobClient(`${document.jobId}/${documentId}/document.redacted.pdf`)
-        .downloadToBuffer(0, undefined, { conditions: { ifMatch: etag } });
     } else {
       if (!document.blobName.startsWith(`incoming/${document.jobId}/${documentId}/`)) {
         throw new Error("Invalid PII source path.");

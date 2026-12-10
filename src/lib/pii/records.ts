@@ -60,7 +60,7 @@ const reviewSchema = z.object({
     offset: z.number().int().nonnegative().optional(),
     length: z.number().int().positive().optional(),
     confidenceScore: z.number().finite().min(0).max(1).optional(),
-    detectionSource: z.enum(["azure-language", "custom-rule", "manual"]),
+    detectionSource: z.enum(["azure-language", "custom-rule", "manual", "validation"]),
     polygons: z.array(polygon).max(1000),
     mappingStatus: z.enum(["mapped", "unmapped"]),
     reviewRequired: z.boolean(),
@@ -90,7 +90,7 @@ export function parseReviewArtifact(
   }
   for (const item of result.detections) {
     if (item.documentId !== scope.documentId ||
-        (item.detectionSource !== "manual" &&
+        (!["manual", "validation"].includes(item.detectionSource) &&
           (item.offset === undefined || item.length === undefined || item.offset + item.length > textLength)) ||
         (item.mappingStatus === "mapped" && (item.pageNumber < 1 || item.pageNumber > result.layout.pages.length ||
           item.polygons.length === 0))) {

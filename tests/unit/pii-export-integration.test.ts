@@ -95,11 +95,11 @@ const deps = {
 };
 const checkActive = async () => undefined;
 
-function validationResult(text: string) {
+function validationResult(text: string, source = "D(1,10,40,80,40,80,60,10,60)") {
   return { result: { stringEncoding: "utf16", contents: [{
     markdown: text, unit: "pixel", pages: [{
       pageNumber: 1, width: 100, height: 200, spans: [{ offset: 0, length: text.length }],
-      words: [{ content: text, span: { offset: 0, length: text.length }, source: "D(1,10,40,80,40,80,60,10,60)" }]
+      words: [{ content: text, span: { offset: 0, length: text.length }, source }]
     }]
   }] } };
 }
@@ -169,7 +169,7 @@ describe("PII export integration", () => {
     mocks.read.mockResolvedValue({ status: "succeeded", payload: validationResult(email) });
     mocks.detect.mockResolvedValueOnce([{
       category: "Email", offset: 0, length: email.length, detectionSource: "azure-language",
-      confidenceScore: 0.99, reviewRequired: false
+      confidenceScore: 0.7, reviewRequired: true
     }]);
     await finishPiiValidation(deps, job, { ...mocks.document }, settings, checkActive);
     expect(mocks.document).toMatchObject({ Status: "review", Stage: "awaiting_review", TechnicalValidationPassed: false });
@@ -177,6 +177,32 @@ describe("PII export integration", () => {
     const review = JSON.parse(mocks.blobs.get(`results:${jobId}/${documentId}/pii/review.json`)!.bytes.toString()) as {
       detections: Array<{ status: string; detectionSource: string }>;
     };
-    expect(review.detections).toContainEqual(expect.objectContaining({ status: "pending", detectionSource: "manual" }));
+    expect(review.detections).toContainEqual(expect.objectContaining({ status: "pending", detectionSource: "validation" }));
+    expect(mocks.document).toMatchObject({ ValidationPreviewAvailable: true });
+  }, 30_000);
+
+  it("extends mapped residual coverage automatically before asking for another review", async () => {
+    const automaticSettings = { ...settings, requireManualReview: false };
+    await beginPiiExport(deps, job, { ...mocks.document }, automaticSettings, checkActive);
+    mocks.read.mockResolvedValue({
+      status: "succeeded",
+      payload: validationResult(email, "D(1,5,35,85,35,85,65,5,65)")
+    });
+    mocks.detect.mockResolvedValueOnce([{
+      category: "Email", offset: 0, length: email.length, detectionSource: "azure-language",
+      confidenceScore: 0.99, reviewRequired: false
+    }]);
+    await finishPiiValidation(deps, job, { ...mocks.document }, automaticSettings, checkActive);
+    expect(mocks.document).toMatchObject({
+      Status: "queued", Stage: "redacting", AutomaticExpansionAttempts: 1,
+      ValidationPreviewAvailable: false
+    });
+    const review = JSON.parse(mocks.blobs.get(`results:${jobId}/${documentId}/pii/review.json`)!.bytes.toString()) as {
+      detections: Array<{ status: string; detectionSource: string }>;
+    };
+    expect(review.detections).toContainEqual(expect.objectContaining({
+      status: "approved", detectionSource: "validation"
+    }));
+    expect([...mocks.blobs.keys()].some((key) => key.startsWith("outputs:"))).toBe(false);
   }, 30_000);
 });

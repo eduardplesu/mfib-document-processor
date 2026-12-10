@@ -65,6 +65,10 @@ export async function getOwnedDocument(documentId: string, ownerId: string, tena
       technicalValidationPassed: entity.TechnicalValidationPassed === true,
       humanReviewCompleted: entity.HumanReviewCompleted === true,
       ocrQualityWarning: entity.OcrQualityWarning === true,
+      exportAttempt: entity.ExportAttempt === undefined ? undefined : String(entity.ExportAttempt),
+      validationPreviewAvailable: entity.ValidationPreviewAvailable === true ||
+        (entity.Status === "review" && typeof entity.ExportAttempt === "string" &&
+          entity.ExportAttempt.length > 0),
       etag: entity.etag
     } satisfies DocumentRecord;
   }

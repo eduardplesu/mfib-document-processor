@@ -4,7 +4,7 @@ export const piiCategories = [
 ] as const;
 
 export type PiiCategory = (typeof piiCategories)[number];
-export type DetectionSource = "azure-language" | "custom-rule" | "manual";
+export type DetectionSource = "azure-language" | "custom-rule" | "manual" | "validation";
 
 export interface PiiSpan {
   category: string;
