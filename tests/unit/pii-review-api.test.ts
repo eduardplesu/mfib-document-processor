@@ -152,7 +152,9 @@ describe("PII review API authorization and concurrency", () => {
       { method: "POST", headers: { "if-match": '"review-2"' } }
     ), context);
     expect(response.status).toBe(202);
-    expect(mocks.document).toMatchObject({ Status: "queued", Stage: "redacting", HumanReviewCompleted: true });
+    expect(mocks.document).toMatchObject({
+      Status: "queued", Stage: "redacting", HumanReviewCompleted: true, OcrQualityWarning: false
+    });
     expect(mocks.job).toMatchObject({ Status: "queued", PiiLeaseId: "" });
     expect(JSON.parse(mocks.sent[0])).toEqual({ jobId, ownerId: "owner-1", tenantId: "tenant-1" });
     expect(mocks.leaseId).toBe("");
