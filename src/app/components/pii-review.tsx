@@ -209,6 +209,11 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
   return <section className="pii-review" aria-label="Verificare anonimizare">
     <div className="toolbar">
       <strong>Verificare: {data?.document.originalName ?? "document"}</strong>
+      {data?.document.status === "review" && <button type="button" className="button"
+        disabled={busy || data.detections.some((item) => item.status === "pending")}
+        onClick={() => void finalize()}>
+        Finalizează și pregătește exportul
+      </button>}
       <button type="button" className="button secondary" onClick={onClose}>Înapoi la documente</button>
     </div>
     {error && <p className="error" role="alert">{error}</p>}
