@@ -34,8 +34,8 @@ export async function GET(request: NextRequest, { params }: Context) {
       },
       pages: artifact.layout.pages.map(({ pageNumber, width, height, angle, unit, reliable }) =>
         ({ pageNumber, width, height, angle, unit, reliable })),
-      hasOcrWarnings: document.ocrQualityWarning || artifact.layout.hasWarnings === true ||
-        artifact.layout.pages.some((page) => !page.reliable),
+      hasOcrWarnings: document.ocrQualityWarning === true ||
+        artifact.layout.hasWarnings === true || artifact.layout.pages.some((page) => !page.reliable),
       detections: artifact.detections.map(({ id, pageNumber, category, confidenceScore, detectionSource,
         polygons, mappingStatus, reviewRequired, status }) =>
         ({ id, pageNumber, category, confidenceScore, detectionSource, polygons, mappingStatus, reviewRequired, status })),

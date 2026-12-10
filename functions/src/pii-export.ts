@@ -282,19 +282,31 @@ async function returnForReview(
   }, "Merge", { etag: current.etag });
 }
 
-function detectionAddsCoverage(
+function detectionCoverageStatus(
   current: ReadonlyArray<PiiReviewArtifact["detections"][number]>,
   candidate: PiiReviewArtifact["detections"][number]
-): boolean {
+): "covered" | "extends" | "unmapped" {
+  if (candidate.mappingStatus !== "mapped") return "unmapped";
   const additions = candidate.polygons.map(polygonBounds);
-  return additions.some((addition) => !current.some((item) =>
-    item.status === "approved" && item.pageNumber === candidate.pageNumber &&
+  const approved = current.filter((item) =>
+    item.status === "approved" && item.pageNumber === candidate.pageNumber
+  );
+  const covered = additions.every((addition) => approved.some((item) =>
     item.polygons.some((polygon) => {
       const existing = polygonBounds(polygon);
       return existing.left <= addition.left && existing.top <= addition.top &&
         existing.right >= addition.right && existing.bottom >= addition.bottom;
     })
   ));
+  if (covered) return "covered";
+  return additions.some((addition) => !approved.some((item) =>
+    item.status === "approved" && item.pageNumber === candidate.pageNumber &&
+    item.polygons.some((polygon) => {
+      const existing = polygonBounds(polygon);
+      return existing.left <= addition.left && existing.top <= addition.top &&
+        existing.right >= addition.right && existing.bottom >= addition.bottom;
+    })
+  )) ? "extends" : "unmapped";
 }
 
 export async function finishPiiValidation(
@@ -340,23 +352,29 @@ export async function finishPiiValidation(
     job, doc, settings, validationLayout.content, "pdf-validation", checkActive);
   await checkActive();
   const review = await readReview(results, job, doc);
-  const qualityWarning = validationLayout.hasWarnings || validationLayout.pages.some((page, index) =>
-    !page.reliable || (page.words.length === 0 && review.layout.pages[index]?.words.length > 0));
+  const qualityWarning = validationLayout.hasWarnings || validationLayout.pages.some((page) => !page.reliable);
   if (residual.length || qualityWarning) {
-    const additions = mapPiiToLayout(validationLayout, residual).map((item) => ({
+    const mappedResidual = mapPiiToLayout(validationLayout, residual).map((item) => ({
       ...item, detectionSource: "validation" as const, offset: undefined, length: undefined,
       reviewRequired: item.reviewRequired || item.mappingStatus !== "mapped",
       status: !item.reviewRequired && item.mappingStatus === "mapped" ? "approved" as const : "pending" as const
     }));
+    const additions = mappedResidual.filter((item) =>
+      detectionCoverageStatus(review.detections, item) !== "covered"
+    );
+    const coveredResidual = mappedResidual.length - additions.length;
     const canExpandAutomatically = additions.length > 0 &&
       additions.every((item) => item.status === "approved") &&
-      additions.some((item) => detectionAddsCoverage(review.detections, item)) &&
+      additions.some((item) => detectionCoverageStatus(review.detections, item) === "extends") &&
       Number(doc.AutomaticExpansionAttempts ?? 0) < 2;
-    await returnForReview(deps, results, job, doc, additions,
-      residual.length ? "Validarea a găsit posibile date sensibile; verificați din nou." :
-        "Calitatea OCR a rezultatului necesită o nouă verificare.",
-      canExpandAutomatically);
-    return;
+    if (additions.length > 0 || qualityWarning) {
+      await returnForReview(deps, results, job, doc, additions,
+        additions.length ? "Validarea a găsit posibile date sensibile în afara măștilor; verificați din nou." :
+          "Calitatea OCR a rezultatului necesită o nouă verificare.",
+        canExpandAutomatically);
+      return;
+    }
+    void coveredResidual;
   }
   assertReviewComplete(review.layout, review.detections);
   const pdfEtag = await verifiedBlobEtag(results, `${prefix}candidate.pdf`, String(doc.CandidatePdfSha256));
