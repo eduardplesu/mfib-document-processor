@@ -35,7 +35,9 @@ sunt detectate automat și trebuie marcate manual.
    astfel încât să nu mai acopere regiunea identificată.
 4. Rezolvați toate detecțiile, apoi selectați **Finalizează verificarea și
    validează exportul**. Dacă verificarea automată ulterioară găsește date
-   reziduale, documentul revine la verificare.
+   reziduale mapate sigur, zona este acoperită și verificarea este reluată
+   automat de cel mult două ori. Dacă reziduul necesită o decizie, preview-ul
+   arată PDF-ul candidat și numai noile excepții.
 
 Verificați separat indicatorii de **verificare umană** și **validare tehnică**.
 Niciunul nu garantează că au fost identificate toate informațiile sensibile.

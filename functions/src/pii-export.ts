@@ -3,6 +3,7 @@ import { PassThrough, Readable } from "node:stream";
 import type { ContainerClient } from "@azure/storage-blob";
 import { deleteLayoutAnalysis, readLayoutAnalysis, submitLayoutAnalysis } from "../../src/lib/pii/content-understanding";
 import { detectCustomPii } from "../../src/lib/pii/custom-rules";
+import { polygonBounds } from "../../src/lib/pii/geometry";
 import { mapPiiToLayout, normalizeContentUnderstandingLayout, type DocumentLayout } from "../../src/lib/pii/layout";
 import { BatchPseudonyms, sanitizeMarkdown, type BatchPseudonymState } from "../../src/lib/pii/markdown";
 import { redactDocumentToPdf, type RedactionSummary } from "../../src/lib/pii/pdf-redaction";
@@ -203,6 +204,7 @@ export async function beginPiiExport(
     ...keys(current), Stage: "validating", ValidationOcrState: "submitting",
     ValidationOcrStartedAt: new Date().toISOString(),
     CandidatePdfSha256: createHash("sha256").update(pdf).digest("hex"),
+    ValidationPreviewAvailable: false,
     CandidateMarkdownSha256: markdownSha256
   }, "Merge", { etag: current.etag });
   try {
@@ -241,7 +243,8 @@ async function returnForReview(
   job: Entity,
   doc: Entity,
   additions: PiiReviewArtifact["detections"],
-  warning: string
+  warning: string,
+  continueProcessing = false
 ): Promise<void> {
   const identity = scope(job, doc);
   const name = `${piiArtifactPrefix(identity.jobId, identity.documentId)}review.json`;
@@ -266,10 +269,32 @@ async function returnForReview(
     throw new Error("PII review state changed.");
   }
   await deps.documents.updateEntity({
-    ...keys(current), Status: "review", Stage: "awaiting_review", HumanReviewCompleted: false,
+    ...keys(current),
+    Status: continueProcessing ? "queued" : "review",
+    Stage: continueProcessing ? "redacting" : "awaiting_review",
+    HumanReviewCompleted: false,
     TechnicalValidationPassed: false, DetectionCount: review.detections.length,
-    Warning: warning, ValidationOcrOperation: "", LastActivityAt: new Date().toISOString()
+    Warning: warning, ValidationOcrOperation: "", LastActivityAt: new Date().toISOString(),
+    ValidationPreviewAvailable: !continueProcessing,
+    AutomaticExpansionAttempts: continueProcessing
+      ? Number(current.AutomaticExpansionAttempts ?? 0) + 1
+      : Number(current.AutomaticExpansionAttempts ?? 0)
   }, "Merge", { etag: current.etag });
+}
+
+function detectionAddsCoverage(
+  current: ReadonlyArray<PiiReviewArtifact["detections"][number]>,
+  candidate: PiiReviewArtifact["detections"][number]
+): boolean {
+  const additions = candidate.polygons.map(polygonBounds);
+  return additions.some((addition) => !current.some((item) =>
+    item.status === "approved" && item.pageNumber === candidate.pageNumber &&
+    item.polygons.some((polygon) => {
+      const existing = polygonBounds(polygon);
+      return existing.left <= addition.left && existing.top <= addition.top &&
+        existing.right >= addition.right && existing.bottom >= addition.bottom;
+    })
+  ));
 }
 
 export async function finishPiiValidation(
@@ -319,12 +344,18 @@ export async function finishPiiValidation(
     !page.reliable || (page.words.length === 0 && review.layout.pages[index]?.words.length > 0));
   if (residual.length || qualityWarning) {
     const additions = mapPiiToLayout(validationLayout, residual).map((item) => ({
-      ...item, detectionSource: "manual" as const, offset: undefined, length: undefined,
-      reviewRequired: true, status: "pending" as const
+      ...item, detectionSource: "validation" as const, offset: undefined, length: undefined,
+      reviewRequired: item.reviewRequired || item.mappingStatus !== "mapped",
+      status: !item.reviewRequired && item.mappingStatus === "mapped" ? "approved" as const : "pending" as const
     }));
+    const canExpandAutomatically = additions.length > 0 &&
+      additions.every((item) => item.status === "approved") &&
+      additions.some((item) => detectionAddsCoverage(review.detections, item)) &&
+      Number(doc.AutomaticExpansionAttempts ?? 0) < 2;
     await returnForReview(deps, results, job, doc, additions,
       residual.length ? "Validarea a găsit posibile date sensibile; verificați din nou." :
-        "Calitatea OCR a rezultatului necesită o nouă verificare.");
+        "Calitatea OCR a rezultatului necesită o nouă verificare.",
+      canExpandAutomatically);
     return;
   }
   assertReviewComplete(review.layout, review.detections);

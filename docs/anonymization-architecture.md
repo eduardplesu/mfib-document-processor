@@ -58,10 +58,13 @@ ETags. The review endpoint does not return the source text.
 Approved polygons are converted to raster pixel coordinates with a safety margin.
 The output is a new image-only PDF: original text layers, annotations, attachments,
 and original PDF objects are not copied. The worker checks page structure and
-opacity, then performs a second OCR and PII pass. Residual detections return the
-document to review rather than publishing it. A technical pass is not proof that
-all personal data was detected. Modifying the document invalidates original digital
-signatures.
+opacity, then performs a second OCR and PII pass. Safely mapped residual regions
+are added to the redaction and retried automatically, up to a bounded number of
+attempts. If the region cannot be mapped confidently, cannot be covered beyond
+existing masks, or repeats after the retry limit, the candidate PDF and only the
+new exceptions are shown for review instead of publishing the output. A technical
+pass is not proof that all personal data was detected. Modifying the document
+invalidates original digital signatures.
 
 For Markdown, approved spans and words intersecting approved visual regions are
 replaced before export. An unmappable region blocks Markdown output. Optional

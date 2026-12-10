@@ -24,7 +24,7 @@ export function buildRedactionReport(input: {
   }
   const bySource: Record<string, number> = {};
   for (const detection of input.detections) {
-    if (!["azure-language", "custom-rule", "manual"].includes(detection.detectionSource)) {
+    if (!["azure-language", "custom-rule", "manual", "validation"].includes(detection.detectionSource)) {
       throw new Error("Invalid redaction detection source.");
     }
     bySource[detection.detectionSource] = (bySource[detection.detectionSource] ?? 0) + 1;

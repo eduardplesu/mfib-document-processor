@@ -11,7 +11,7 @@ type Detection = {
   pageNumber: number;
   category: string;
   confidenceScore?: number;
-  detectionSource: "azure-language" | "custom-rule" | "manual";
+  detectionSource: "azure-language" | "custom-rule" | "manual" | "validation";
   polygons: number[][];
   mappingStatus: "mapped" | "unmapped";
   reviewRequired: boolean;
@@ -21,7 +21,7 @@ type Page = { pageNumber: number; width: number; height: number; unit: string; r
 type ReviewData = {
   document: {
     originalName: string; status: string; warning?: string; outputs?: string[];
-    humanReviewCompleted: boolean; technicalValidationPassed: boolean;
+    humanReviewCompleted: boolean; technicalValidationPassed: boolean; hasValidationPreview?: boolean;
   };
   pages: Page[];
   hasOcrWarnings: boolean;
@@ -80,6 +80,7 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
     if (!response.ok) throw new Error(payload.error ?? "Nu s-a putut încărca verificarea.");
     setData(payload);
     setPage((current) => Math.min(current, payload.pages.length));
+    if (payload.document.hasValidationPreview) setSanitized(true);
   }, [documentId]);
 
   useEffect(() => {
@@ -199,8 +200,9 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
   const unresolved = data?.detections.filter((item) => item.status === "pending") ?? [];
   const currentPage = data?.pages[page - 1];
   const editable = data?.document.status === "review";
-  const canPreviewSanitized = data?.document.status === "completed" &&
-    data.document.technicalValidationPassed && data.document.outputs?.includes("redacted.pdf");
+  const canPreviewSanitized = data?.document.hasValidationPreview === true ||
+    (data?.document.status === "completed" && data.document.technicalValidationPassed &&
+      data.document.outputs?.includes("redacted.pdf"));
   const pageWidth = fitPage && currentPage
     ? `min(100%, ${Math.round(70 * currentPage.width / currentPage.height)}vh)` : `${zoom}%`;
 
@@ -248,10 +250,13 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
                 src={`/api/pii/documents/${documentId}/pages/${page}?v=${previewVersion}${sanitized ? "&sanitized=1" : ""}`}
                 alt={`Pagina ${page} a documentului ${sanitized ? "anonimizat" : "original"}`} draggable={false}
                 onError={() => setPreviewError(true)} />}
-              {!sanitized && <div className={`pii-overlay ${manualMode ? "pii-drawing" : ""} ${maskDetections ? "pii-mask-preview" : ""}`}
+              {(!sanitized || data.document.hasValidationPreview) &&
+                <div className={`pii-overlay ${manualMode ? "pii-drawing" : ""} ${maskDetections ? "pii-mask-preview" : ""}`}
                 onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag}
                 onPointerCancel={() => { dragStart.current = null; setDraft(null); }}>
-                {visible.flatMap((item) => item.polygons.map((polygon, index) => {
+                {visible.filter((item) => !sanitized ||
+                  item.detectionSource === "validation" || item.detectionSource === "manual")
+                  .flatMap((item) => item.polygons.map((polygon, index) => {
                   const bounds = polygonBounds(polygon);
                   return <button type="button" key={`${item.id}-${index}`} title={categoryLabel(item.category)}
                     aria-label={`${categoryLabel(item.category)}: ${statusLabels[item.status]}`}

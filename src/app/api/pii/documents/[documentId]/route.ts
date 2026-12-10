@@ -29,7 +29,8 @@ export async function GET(request: NextRequest, { params }: Context) {
         documentId, jobId: document.jobId, originalName: document.originalName, status: document.status,
         stage: document.stage, warning: document.warning, outputs: document.outputs,
         humanReviewCompleted: document.humanReviewCompleted,
-        technicalValidationPassed: document.technicalValidationPassed
+        technicalValidationPassed: document.technicalValidationPassed,
+        hasValidationPreview: document.validationPreviewAvailable === true
       },
       pages: artifact.layout.pages.map(({ pageNumber, width, height, angle, unit, reliable }) =>
         ({ pageNumber, width, height, angle, unit, reliable })),

@@ -39,6 +39,8 @@ export interface DocumentRecord {
   technicalValidationPassed?: boolean;
   humanReviewCompleted?: boolean;
   ocrQualityWarning?: boolean;
+  exportAttempt?: string;
+  validationPreviewAvailable?: boolean;
   etag?: string;
 }
 
