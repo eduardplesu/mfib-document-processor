@@ -1,30 +1,41 @@
-# Implementation and deployment status
+# Starea implementării și a deploymentului
 
-## Delivered in this repository
+## Livrat și verificat
 
-- [x] Next.js/TypeScript portal foundation and Romanian dashboard.
-- [x] App Service Authentication configuration, role checks, owner checks, and local-only development identity.
-- [x] Private Blob/Queue/Table resources, Managed Identity roles, short-lived blob upload SAS, and file signature checks.
-- [x] Persistent job/document metadata and a queue/timer Azure Functions worker.
-- [x] Content Understanding `2026-06-01-preview` and Document Intelligence fallback for OCR.
-- [x] Shared Markdown refinement and OCR quality modules used by both direct and queued processing.
-- [x] Markdown content, structural warnings, ETag-checked downloads, and streamed ZIP archives.
-- [x] Asynchronous streamed ZIP creation and configured archive expiry.
-- [x] Bicep resources for standard and private-endpoint profiles, Entra bootstrap, deployment scripts, CI, and manual deployment workflow.
-- [x] Language-first anonymization with automatic language detection, `All` PII categories, mapped auto-approval, black candidate previews, and one-click candidate sign-off.
-- [x] Session cleanup fencing with ETag/lease checks, legacy upload recovery, and SAS-expiry countdown.
-- [x] Explicit Entra app-role enforcement and removal of the unused group-setting control.
-- [x] 101 focused unit/integration/security tests and GitHub Actions validation.
-- [x] Deployed to the existing MFIB `mfib-ops` resources and verified live.
+- [x] Portal Next.js 15 și două module: digitalizare și anonimizare.
+- [x] Entra Easy Auth, roluri explicite și izolare owner/tenant.
+- [x] Blob/Queue/Table private și roluri Managed Identity.
+- [x] Content Understanding și fallback Document Intelligence.
+- [x] Markdown comun pentru portal și Functions.
+- [x] Control calitate OCR comun.
+- [x] Arhive ZIP transmise prin stream, cu ETag și cleanup la eroare.
+- [x] Bicep/ARM, bootstrap Entra, script deploy și workflow CI.
+- [x] Azure Language cu toate categoriile și detectarea automată a limbii.
+- [x] Preview candidat negru, review al excepțiilor și acceptare într-un clic.
+- [x] Export PDF rasterizat, Markdown opțional și rapoarte.
+- [x] Cleanup cu numărătoare inversă SAS, ETag și lease.
+- [x] 101+ teste unitare/integrate și CI pe GitHub.
+- [x] Publicare live în `mfib-ops`.
 
-## Remaining production hardening
+## Mediul MFIB curent
 
-- [ ] Validate private DNS, VPN access, and Document Intelligence access to private Storage when hardened mode is enabled.
-- [ ] Expand browser end-to-end coverage for candidate review, cleanup countdown, and mobile upload.
-- [ ] Verify CSP, rate limits, malware-scanning decision, storage lifecycle, and security/dependency scans.
-- [ ] Establish regional PII cost estimates from measured production-like volumes.
+| Componentă | Stare |
+|---|---|
+| App Service | Linux `B1`, Node.js 24 |
+| Functions | Windows `Y1`, Node.js 24 x64 |
+| PII | Activ |
+| Limită PII | 10 pagini/document |
+| DPI | 300 |
+| Roluri | `Processor.User` / `Processor.Admin` obligatorii |
+| Cleanup | SAS 15 min + buffer 2 min |
 
-The current MFIB deployment uses B1 App Service and Y1 Windows Functions, with
-PII enabled at 10 pages/document and 300 DPI. New portable deployments default PII
-off. The tagged validation report is expected to show zero residual detections for
-a successfully published candidate.
+## Hardening rămas
+
+- [ ] CSP și rate limiting;
+- [ ] decizie și activare Defender for Storage;
+- [ ] teste E2E în browser pentru review candidat, mobil și cleanup;
+- [ ] cost regional PII măsurat pe volume;
+- [ ] validare private DNS/VPN pentru profil privat.
+
+Un raport de validare cu `technicalValidationPassed=true` și
+`residualDetections=0` confirmă exportul respectiv, nu o garanție juridică globală.

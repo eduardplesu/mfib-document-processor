@@ -24,7 +24,7 @@ sunt detectate automat și trebuie marcate manual.
 ## Verificare și redactare
 
 1. Deschideți **Verifică** numai dacă documentul necesită atenție.
-2. Preview-ul arată implicit măștile negre. Folosiți **Arată zonele de
+2. Previzualizarea arată implicit măștile negre. Folosiți **Arată zonele de
    detectare** pentru corectarea excepțiilor; lista este filtrată implicit la
    acestea. Butonul **Arată toate** afișează și entitățile aprobate automat.
    Alegeți **Aprobă** sau **Respinge** pentru excepții și verificați avertizările
@@ -36,7 +36,7 @@ sunt detectate automat și trebuie marcate manual.
 4. Rezolvați toate detecțiile, apoi selectați **Finalizează verificarea și
    validează exportul**. Dacă verificarea automată ulterioară găsește date
    reziduale mapate sigur, zona este acoperită și verificarea este reluată
-   automat de cel mult două ori. Dacă reziduul necesită o decizie, preview-ul
+   automat de cel mult două ori. Dacă reziduul necesită o decizie, previzualizarea
    arată PDF-ul candidat și numai noile excepții.
 5. Dacă sunt afișate numai excepții pe PDF-ul candidat, folosiți **Acceptă
    candidatul și exportă**. Acțiunea aprobă zonele mapate, respinge intrările
@@ -63,7 +63,7 @@ inversă. Alegeți politica de divulgare adecvată și verificați inclusiv info
 contextuală care poate permite reidentificarea.
 
 Puteți anula un lot activ și apoi folosi **Curăță sesiunea** când procesarea s-a
-oprit și autorizația temporară de încărcare a expirat. UI afișează timpul rămas;
+oprit și autorizația temporară de încărcare a expirat. Interfața afișează timpul rămas;
 SAS-ul de upload este valid 15 minute, urmat de un buffer de siguranță de 2
 minute. O cerere OCR deja trimisă poate continua în Azure. Ștergerea logică nu
 implică neapărat eliminarea imediată a copiilor păstrate de politici de retenție,
