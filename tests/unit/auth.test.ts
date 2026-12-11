@@ -15,6 +15,18 @@ function requestWithRole(type: string, value: string): NextRequest {
   });
 }
 
+function requestWithoutRole(): NextRequest {
+  const principal = {
+    claims: [
+      { typ: "oid", val: "user-id" },
+      { typ: "tid", val: "tenant-id" }
+    ]
+  };
+  return new NextRequest("https://example.test/api/me", {
+    headers: { "x-ms-client-principal": Buffer.from(JSON.stringify(principal)).toString("base64") }
+  });
+}
+
 describe("Entra application roles", () => {
   it.each(["roles", "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"])(
     "accepts the processor role in the %s claim",
@@ -26,6 +38,12 @@ describe("Entra application roles", () => {
 
   it("rejects users without a processor role", () => {
     const user = getUser(requestWithRole("roles", "Other.Role"));
+    expect(user && hasProcessorRole(user)).toBe(false);
+  });
+
+  it("does not grant an implicit Processor.User role to a tenant member", () => {
+    const user = getUser(requestWithoutRole());
+    expect(user?.roles).toEqual([]);
     expect(user && hasProcessorRole(user)).toBe(false);
   });
 });

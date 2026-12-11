@@ -24,11 +24,7 @@ export function getUser(request: NextRequest): AuthenticatedUser | null {
       const rawRoles = parsed.claims?.filter((item) =>
         item.typ === "roles" || item.typ === "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
       ).map((item) => item.val ?? "").filter(Boolean) ?? [];
-      const roles = rawRoles.length > 0
-        ? rawRoles
-        : process.env.REQUIRE_EXPLICIT_APP_ROLE === "true"
-          ? []
-          : ["Processor.User"];
+      const roles = rawRoles;
       return {
         objectId,
         tenantId,

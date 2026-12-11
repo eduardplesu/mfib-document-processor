@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  jobs: { listEntities: vi.fn(), deleteEntity: vi.fn(), getEntity: vi.fn() },
+  jobs: { listEntities: vi.fn(), deleteEntity: vi.fn(), getEntity: vi.fn(), updateEntity: vi.fn() },
   documents: { listEntities: vi.fn(), deleteEntity: vi.fn() },
   archives: { listEntities: vi.fn(), deleteEntity: vi.fn() },
   containers: new Map<string, {
@@ -64,8 +64,8 @@ describe("user isolation and session cleanup", () => {
     getOrCreateContainer("outputs").listed.push("job-1/doc-1/document.layout.json", "other-job/doc-2/document.layout.json");
 
     mocks.jobs.listEntities.mockReturnValue(entities(
-      { partitionKey: "owner", rowKey: "user-1:job-1", JobId: "job-1", OwnerId: "user-1", TenantId: "tenant-1", Status: "completed" },
-      { partitionKey: "owner", rowKey: "user-2:other-job", JobId: "other-job", OwnerId: "user-2", TenantId: "tenant-1", Status: "completed" }
+      { partitionKey: "owner", rowKey: "user-1:job-1", etag: "1", JobId: "job-1", OwnerId: "user-1", TenantId: "tenant-1", Status: "completed" },
+      { partitionKey: "owner", rowKey: "user-2:other-job", etag: "2", JobId: "other-job", OwnerId: "user-2", TenantId: "tenant-1", Status: "completed" }
     ));
     mocks.documents.listEntities.mockReturnValue(entities(
       {
@@ -123,6 +123,10 @@ describe("user isolation and session cleanup", () => {
     expect(mocks.documents.deleteEntity).toHaveBeenCalledWith("job-1", "doc-1");
     expect(mocks.jobs.deleteEntity).toHaveBeenCalledTimes(1);
     expect(mocks.jobs.deleteEntity).toHaveBeenCalledWith("owner", "user-1:job-1");
+    expect(mocks.jobs.updateEntity).toHaveBeenCalledWith(
+      expect.objectContaining({ Status: "cleaning", PiiLeaseId: "", PiiLeaseUntil: "" }),
+      "Merge", { etag: "1" }
+    );
     expect(mocks.archives.deleteEntity).toHaveBeenCalledTimes(1);
     expect(mocks.archives.deleteEntity).toHaveBeenCalledWith("user-1", "arch-1");
   });
@@ -177,7 +181,7 @@ describe("user isolation and session cleanup", () => {
   it("waits for an anonymization upload SAS to expire before deleting session data", async () => {
     mocks.jobs.listEntities.mockReturnValue(entities({
       partitionKey: "owner", rowKey: "user-1:job-1", JobId: "job-1", OwnerId: "user-1",
-      TenantId: "tenant-1", Status: "cancelled", Mode: "anonymization",
+      TenantId: "tenant-1", Status: "cancelled", Mode: "anonymization", etag: "1",
       UploadSasExpiresAt: new Date(Date.now() + 60_000).toISOString()
     }));
     mocks.documents.listEntities.mockReturnValue(entities({
@@ -201,7 +205,7 @@ describe("user isolation and session cleanup", () => {
     getOrCreateContainer("outputs").listed.push("job-1/doc-1/document.redacted.pdf");
     mocks.jobs.listEntities.mockReturnValue(entities({
       partitionKey: "owner", rowKey: "user-1:job-1", JobId: "job-1", OwnerId: "user-1",
-      TenantId: "tenant-1", Status: "cancelled", Mode: "anonymization",
+      TenantId: "tenant-1", Status: "cancelled", Mode: "anonymization", etag: "1",
       UploadSasExpiresAt: "2000-01-01T00:00:00Z"
     }));
     mocks.documents.listEntities.mockReturnValue(entities({
@@ -215,5 +219,103 @@ describe("user isolation and session cleanup", () => {
       "job-1/doc-1/pii/review.json", "job-1/doc-1/pii/exports/attempt/candidate.pdf", "job-1/pii-pseudonyms.json"
     ]);
     expect(getOrCreateContainer("outputs").deleted).toContain("job-1/doc-1/document.redacted.pdf");
+  });
+
+  it("cleans abandoned uploads after the upload authorization expires", async () => {
+    mocks.jobs.listEntities.mockReturnValue(entities({
+      partitionKey: "owner", rowKey: "user-1:job-1", etag: "1", JobId: "job-1", OwnerId: "user-1",
+      TenantId: "tenant-1", Status: "uploading", Mode: "digitization",
+      CreatedAt: "2000-01-01T00:00:00Z", UploadSasExpiresAt: "2000-01-01T00:15:00Z"
+    }));
+    mocks.documents.listEntities.mockReturnValue(entities({
+      partitionKey: "job-1", rowKey: "doc-1", JobId: "job-1", DocumentId: "doc-1",
+      OwnerId: "user-1", TenantId: "tenant-1", Status: "uploading",
+      UploadSasExpiresAt: "2000-01-01T00:15:00Z"
+    }));
+    mocks.archives.listEntities.mockReturnValue(entities());
+
+    await clearUserSession({
+      objectId: "user-1", tenantId: "tenant-1", name: "User One", roles: ["Processor.User"]
+    });
+    expect(mocks.jobs.updateEntity).toHaveBeenCalledWith(
+      expect.objectContaining({ Status: "cleaning", CleanupId: expect.any(String) }),
+      "Merge", { etag: "1" }
+    );
+    expect(mocks.documents.deleteEntity).toHaveBeenCalledWith("job-1", "doc-1");
+    expect(mocks.jobs.deleteEntity).toHaveBeenCalledWith("owner", "user-1:job-1");
+  });
+
+  it("cleans legacy abandoned uploads that predate persisted SAS expiry metadata", async () => {
+    mocks.jobs.listEntities.mockReturnValue(entities({
+      partitionKey: "owner", rowKey: "user-1:job-1", etag: "1", JobId: "job-1", OwnerId: "user-1",
+      TenantId: "tenant-1", Status: "uploading", Mode: "anonymization",
+      CreatedAt: "2000-01-01T00:00:00Z"
+    }));
+    mocks.documents.listEntities.mockReturnValue(entities({
+      partitionKey: "job-1", rowKey: "doc-1", JobId: "job-1", DocumentId: "doc-1",
+      OwnerId: "user-1", TenantId: "tenant-1", Status: "uploading",
+      CreatedAt: "2000-01-01T00:00:00Z"
+    }));
+    mocks.archives.listEntities.mockReturnValue(entities());
+
+    await clearUserSession({
+      objectId: "user-1", tenantId: "tenant-1", name: "User One", roles: ["Processor.User"]
+    });
+    expect(mocks.jobs.deleteEntity).toHaveBeenCalledWith("owner", "user-1:job-1");
+  });
+
+  it("keeps a live upload fence while its upload authorization is still valid", async () => {
+    const future = new Date(Date.now() + 60_000).toISOString();
+    mocks.jobs.listEntities.mockReturnValue(entities({
+      partitionKey: "owner", rowKey: "user-1:job-1", etag: "1", JobId: "job-1", OwnerId: "user-1",
+      TenantId: "tenant-1", Status: "uploading", Mode: "digitization", UploadSasExpiresAt: future
+    }));
+    mocks.documents.listEntities.mockReturnValue(entities({
+      partitionKey: "job-1", rowKey: "doc-1", JobId: "job-1", DocumentId: "doc-1",
+      OwnerId: "user-1", TenantId: "tenant-1", Status: "uploading", UploadSasExpiresAt: future
+    }));
+    mocks.archives.listEntities.mockReturnValue(entities());
+
+    await expect(clearUserSession({
+      objectId: "user-1", tenantId: "tenant-1", name: "User One", roles: ["Processor.User"]
+    })).rejects.toThrow("expirarea autorizației");
+    expect(mocks.jobs.updateEntity).not.toHaveBeenCalled();
+  });
+
+  it("resumes idempotently when a previous cleanup already fenced the job", async () => {
+    mocks.jobs.listEntities.mockReturnValue(entities({
+      partitionKey: "owner", rowKey: "user-1:job-1", etag: "2", JobId: "job-1", OwnerId: "user-1",
+      TenantId: "tenant-1", Status: "cleaning", CleanupId: "previous-cleanup"
+    }));
+    mocks.documents.listEntities.mockReturnValue(entities({
+      partitionKey: "job-1", rowKey: "doc-1", JobId: "job-1", DocumentId: "doc-1",
+      OwnerId: "user-1", TenantId: "tenant-1", Status: "processing"
+    }));
+    mocks.archives.listEntities.mockReturnValue(entities());
+
+    await clearUserSession({
+      objectId: "user-1", tenantId: "tenant-1", name: "User One", roles: ["Processor.User"]
+    });
+    expect(mocks.jobs.updateEntity).not.toHaveBeenCalled();
+    expect(mocks.documents.deleteEntity).toHaveBeenCalledWith("job-1", "doc-1");
+    expect(mocks.jobs.deleteEntity).toHaveBeenCalledWith("owner", "user-1:job-1");
+  });
+
+  it("does not clean a review job that still holds a PII worker lease", async () => {
+    mocks.jobs.listEntities.mockReturnValue(entities({
+      partitionKey: "owner", rowKey: "user-1:job-1", etag: "1", JobId: "job-1", OwnerId: "user-1",
+      TenantId: "tenant-1", Status: "review", PiiLeaseId: "lease-1",
+      PiiLeaseUntil: new Date(Date.now() + 60_000).toISOString()
+    }));
+    mocks.documents.listEntities.mockReturnValue(entities({
+      partitionKey: "job-1", rowKey: "doc-1", JobId: "job-1", DocumentId: "doc-1",
+      OwnerId: "user-1", TenantId: "tenant-1", Status: "review"
+    }));
+    mocks.archives.listEntities.mockReturnValue(entities());
+
+    await expect(clearUserSession({
+      objectId: "user-1", tenantId: "tenant-1", name: "User One", roles: ["Processor.User"]
+    })).rejects.toBeInstanceOf(SessionBusyError);
+    expect(mocks.jobs.updateEntity).not.toHaveBeenCalled();
   });
 });

@@ -7,12 +7,28 @@ import { PiiModule } from "./components/pii-module";
 import type { PiiDocument } from "./components/pii-ui";
 
 type Doc = PiiDocument;
-type UploadIntent = { jobId: string; fingerprint: string; createdAt: number; uploads: Array<{ documentId: string; url: string }>; uploaded: boolean[] };
+type UploadIntent = {
+  jobId: string; fingerprint: string; uploadExpiresAt: string;
+  uploads: Array<{ documentId: string; url: string }>; uploaded: boolean[];
+};
 type Profile = { name?: string; appDisplayName?: string; organizationName?: string; logoPath?: string; piiEnabled?: boolean; code?: string; error?: string };
 const labels: Record<string, string> = {
   uploading: "Se încarcă", queued: "În așteptare", processing: "În curs de procesare",
   completed: "Finalizat", review: "Necesită verificare", failed: "Eroare"
 };
+
+function hasPendingUpload(document: Doc, now = Date.now()): boolean {
+  if (document.jobStatus === "cleaning") return false;
+  if (document.status !== "uploading" && !["uploading", "finalizing"].includes(document.jobStatus ?? "")) {
+    return false;
+  }
+  const expires = Date.parse(document.uploadExpiresAt ?? "");
+  const created = Date.parse(document.createdAt ?? "");
+  const safeAfter = Number.isFinite(expires)
+    ? expires + 2 * 60_000
+    : Number.isFinite(created) ? created + 17 * 60_000 : Infinity;
+  return safeAfter > now;
+}
 
 export default function Home() {
   const [authState, setAuthState] = useState<"checking" | "authenticated" | "unauthenticated">("checking");
@@ -120,8 +136,9 @@ export default function Home() {
   }, []);
 
   const hasActiveDocuments = useMemo(
-    () => documents.some((d) => ["uploading", "queued", "processing"].includes(d.status) ||
-      ["finalizing", "cancelling"].includes(d.jobStatus ?? "")),
+    () => documents.some((d) => hasPendingUpload(d) ||
+      (d.jobStatus !== "cleaning" && ["queued", "processing"].includes(d.status)) ||
+      ["cancelling"].includes(d.jobStatus ?? "")),
     [documents]
   );
 
@@ -173,8 +190,9 @@ export default function Home() {
   ];
   const hasActiveProcessing =
     busy ||
-    documents.some((d) => ["uploading", "queued", "processing"].includes(d.status) ||
-      ["finalizing", "cancelling"].includes(d.jobStatus ?? "")) ||
+    documents.some((d) => hasPendingUpload(d) ||
+      (d.jobStatus !== "cleaning" && ["queued", "processing"].includes(d.status)) ||
+      ["cancelling"].includes(d.jobStatus ?? "")) ||
     (archive !== null && ["queued", "processing"].includes(archive.status));
   const canClearSession = documents.length > 0 && !hasActiveProcessing && !clearing;
 
@@ -184,7 +202,8 @@ export default function Home() {
       if (!files.length) throw new Error("Selectați cel puțin un document.");
       const fingerprint = files.map((file) => `${file.name}:${file.size}:${file.lastModified}`).join("|");
       let intent = uploadIntent;
-      if (!intent || intent.fingerprint !== fingerprint || Date.now() - intent.createdAt > 55 * 60 * 1000) {
+      if (!intent || intent.fingerprint !== fingerprint ||
+          Date.now() >= Date.parse(intent.uploadExpiresAt) - 30_000) {
         const created = await fetch("/api/jobs", {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ files: files.map((f) => ({ name: f.name, size: f.size, contentType: f.type })) })
@@ -192,7 +211,7 @@ export default function Home() {
         const payload = await created.json();
         if (!created.ok) throw new Error(payload.error ?? "Nu s-a putut crea jobul.");
         intent = {
-          jobId: payload.jobId, fingerprint, createdAt: Date.now(),
+          jobId: payload.jobId, fingerprint, uploadExpiresAt: payload.uploadExpiresAt,
           uploads: payload.uploads, uploaded: files.map(() => false)
         };
         setUploadIntent(intent);

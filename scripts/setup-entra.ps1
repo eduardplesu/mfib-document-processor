@@ -131,6 +131,19 @@ if (-not $spObjectId) {
     $spObjectId = (& az ad sp create --id $ExistingClientId --query id -o tsv 2>$null)
 }
 if ($spObjectId) {
+    $servicePrincipalUri = "https://graph.microsoft.com/v1.0/servicePrincipals/$spObjectId"
+    $requireAssignmentBody = '{"appRoleAssignmentRequired":true}'
+    $assignmentPath = [System.IO.Path]::GetTempFileName()
+    try {
+        [System.IO.File]::WriteAllText($assignmentPath, $requireAssignmentBody, [System.Text.UTF8Encoding]::new($false))
+        & az rest --method PATCH --uri $servicePrincipalUri --headers 'Content-Type=application/json' --body "@$assignmentPath" --output none
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Could not require explicit app-role assignment on the enterprise application.'
+        }
+    } finally {
+        Remove-Item -LiteralPath $assignmentPath -Force
+    }
+    Write-Host 'Explicit Processor.User/Processor.Admin assignment is now required for sign-in.'
     & az ad app permission admin-consent --id $ExistingClientId 2>$null
     if ($LASTEXITCODE -eq 0) {
         Write-Host 'Granted tenant-wide admin consent for Microsoft Graph User.Read (supports Member and B2B Guest users).'

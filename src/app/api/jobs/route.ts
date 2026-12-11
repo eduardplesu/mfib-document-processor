@@ -86,8 +86,9 @@ export async function DELETE(request: NextRequest) {
     if (error instanceof SessionBusyError) {
       return Response.json({ error: error.message }, { status: 409, headers: { "cache-control": "private, no-store" } });
     }
-    const message = error instanceof Error ? error.message : "Nu s-a putut curăța sesiunea.";
-    return Response.json({ error: message }, { status: 400, headers: { "cache-control": "private, no-store" } });
+    console.error("SESSION_CLEANUP_FAILED");
+    return Response.json({ error: "Nu s-a putut curăța sesiunea. Reîncearcă după câteva secunde." },
+      { status: 500, headers: { "cache-control": "private, no-store" } });
   }
 }
 
@@ -113,7 +114,7 @@ export async function POST(request: NextRequest) {
     const validated = files.map((file) => validateFileMetadata(file, maxSizeMb));
     const jobId = randomUUID();
     const now = new Date();
-    const uploadExpiresAt = mode === "anonymization" ? new Date(now.getTime() + 15 * 60_000) : undefined;
+    const uploadExpiresAt = new Date(now.getTime() + 15 * 60_000);
     const uploads: Array<{ documentId: string; url: string }> = [];
     for (const file of validated) {
       const blobName = `incoming/${jobId}/${file.documentId}/${file.name}`;
@@ -125,6 +126,7 @@ export async function POST(request: NextRequest) {
         partitionKey: jobId, rowKey: file.documentId, DocumentId: file.documentId, JobId: jobId,
         OwnerId: user.objectId, TenantId: user.tenantId, OriginalName: file.name, BlobName: blobName, UploadBlobName: uploadBlobName,
         Size: file.size, ContentType: file.contentType, Status: "uploading", CreatedAt: now.toISOString(),
+        UploadSasExpiresAt: uploadExpiresAt.toISOString(),
         Mode: mode
       });
     }
@@ -132,33 +134,32 @@ export async function POST(request: NextRequest) {
       partitionKey: "owner", rowKey: `${user.objectId}:${jobId}`, JobId: jobId, OwnerId: user.objectId,
       TenantId: user.tenantId, Status: "uploading", CreatedAt: now.toISOString(), DocumentCount: validated.length,
       CompletedCount: 0, FailedCount: 0, Mode: mode,
-      ...(uploadExpiresAt ? { UploadSasExpiresAt: uploadExpiresAt.toISOString() } : {}),
+      UploadSasExpiresAt: uploadExpiresAt.toISOString(),
       ...(pii ? { PiiSettings: JSON.stringify(pii) } : {})
     });
-    return Response.json({ jobId, uploads, uploadExpiresAt: uploadExpiresAt?.toISOString() }, { status: 201 });
+    return Response.json({ jobId, uploads, uploadExpiresAt: uploadExpiresAt.toISOString() }, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Cerere invalidă.";
     return Response.json({ error: message }, { status: 400 });
   }
 }
 
-async function createUploadSas(blobName: string, expiresAt?: Date): Promise<string> {
+async function createUploadSas(blobName: string, expiresAt: Date): Promise<string> {
   const accountName = process.env.AZURE_STORAGE_ACCOUNT_NAME;
   const accountKey = process.env.AZURE_STORAGE_ACCOUNT_KEY;
   if (accountName && accountKey) {
     const credential = new StorageSharedKeyCredential(accountName, accountKey);
     return generateBlobSASQueryParameters({
       containerName: config.uploadsContainer, blobName, permissions: BlobSASPermissions.parse("cw"),
-      startsOn: new Date(Date.now() - 2 * 60_000), expiresOn: expiresAt ?? new Date(Date.now() + 15 * 60_000),
+      startsOn: new Date(Date.now() - 2 * 60_000), expiresOn: expiresAt,
       protocol: SASProtocol.Https
     }, credential).toString();
   }
   const resolvedAccountName = accountName ?? new URL(config.storageUrl).hostname.split(".")[0];
-  const expiry = expiresAt ?? new Date(Date.now() + 60 * 60_000);
-  const delegationKey = await getBlobService().getUserDelegationKey(new Date(Date.now() - 2 * 60_000), expiry);
+  const delegationKey = await getBlobService().getUserDelegationKey(new Date(Date.now() - 2 * 60_000), expiresAt);
   return generateBlobSASQueryParameters({
     containerName: config.uploadsContainer, blobName, permissions: BlobSASPermissions.parse("cw"),
-    startsOn: new Date(Date.now() - 2 * 60_000), expiresOn: expiry,
+    startsOn: new Date(Date.now() - 2 * 60_000), expiresOn: expiresAt,
     protocol: SASProtocol.Https
   }, delegationKey, resolvedAccountName).toString();
 }

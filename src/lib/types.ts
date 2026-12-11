@@ -1,6 +1,7 @@
 import type { PiiOutputFormat, ProcessingMode } from "./pii/records";
 
-export type JobStatus = "uploading" | "finalizing" | "queued" | "processing" | "completed" | "review" | "failed" | "cancelling" | "cancelled";
+export type JobStatus = "uploading" | "finalizing" | "queued" | "processing" | "completed" | "review" | "failed" |
+  "cancelling" | "cancelled" | "cleaning";
 export type DocumentStatus = "uploading" | "queued" | "processing" | "completed" | "review" | "failed" | "cancelled";
 export type OutputFormat = "content.md";
 

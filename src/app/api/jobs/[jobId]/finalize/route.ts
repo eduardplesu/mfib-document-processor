@@ -35,14 +35,16 @@ export async function POST(request: NextRequest, { params }: Context) {
   }
   if (job.OwnerId !== user.objectId || job.TenantId !== user.tenantId) return Response.json({ error: "Jobul nu a fost găsit." }, { status: 404 });
   const isPii = job.Mode === "anonymization";
-  if (!isPii && job.Status !== "uploading") return Response.json({ status: job.Status });
+  if (!isPii && !["uploading", "finalizing"].includes(String(job.Status))) {
+    return Response.json({ status: job.Status });
+  }
   if (isPii && process.env.ENABLE_PII_REDACTION !== "true") {
     return Response.json({ error: "Modulul de anonimizare nu este activat." }, { status: 503 });
   }
   let leaseId: string | undefined;
   const abortSignal = isPii ? AbortSignal.timeout(9 * 60_000) : undefined;
-  if (isPii) {
-    if (!["uploading", "finalizing"].includes(String(job.Status))) {
+  {
+    if (isPii && !["uploading", "finalizing"].includes(String(job.Status))) {
       const cancelled = ["cancelling", "cancelled"].includes(String(job.Status));
       return Response.json(cancelled ? { error: "Lotul este în curs de anulare sau a fost anulat." } : { status: job.Status },
         { status: cancelled ? 409 : 200 });
