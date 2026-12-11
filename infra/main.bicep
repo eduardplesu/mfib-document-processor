@@ -19,9 +19,6 @@ param tenantId string = subscription().tenantId
 @description('Application (client) ID of the single-tenant Microsoft Entra ID app registration.')
 param entraApplicationClientId string
 
-@description('Optional Microsoft Entra security group Object ID for restricting access.')
-param allowedUsersGroupObjectId string = ''
-
 @description('Application title displayed in the portal header.')
 param appDisplayName string = 'Document Processor'
 
@@ -464,7 +461,6 @@ resource app 'Microsoft.Web/sites@2022-03-01' = {
         { name: 'TENANT_ID', value: tenantId }
         { name: 'ENTRA_APPLICATION_CLIENT_ID', value: entraApplicationClientId }
         { name: 'OVERRIDE_USE_MI_FIC_ASSERTION_CLIENTID', value: authIdentity.properties.clientId }
-        { name: 'ALLOWED_USERS_GROUP_OBJECT_ID', value: allowedUsersGroupObjectId }
         { name: 'APP_DISPLAY_NAME', value: appDisplayName }
         { name: 'ORGANIZATION_NAME', value: organizationName }
         { name: 'BRANDING_MODE', value: brandingMode }

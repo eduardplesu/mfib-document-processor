@@ -41,6 +41,11 @@ After provisioning, configure the redirect URI, roles, delegated Microsoft Graph
 
 App Service Authentication is configured to fail closed. An administrator must also grant any required consent and assign users/groups the `Processor.User` or `Processor.Admin` app role. The portal uses delegated `User.Read` to display the signed-in user's name; existing sessions must sign in again after the permission is added. No client secret is needed.
 
+The Entra bootstrap now sets `appRoleAssignmentRequired=true` on the enterprise
+application. Confirm at least one `Processor.User` or `Processor.Admin` assignment
+before enabling this setting on an existing deployment. The application no longer
+grants an implicit user role to tenant members.
+
 ## GitHub deployment
 
 Configure an Azure federated identity credential for the repository and the `production` GitHub environment. Add `AZURE_CLIENT_ID` and `AZURE_SUBSCRIPTION_ID` repository/environment secrets, protect the `production` environment with required reviewers, and manually dispatch `.github/workflows/deploy.yml`. Give the deployment identity Storage Blob Data Contributor access to the private `function-packages` container. The workflow runs infrastructure what-if and deployment, publishes the portal, uploads the Functions package to that container, restarts the Function App, and synchronizes its triggers.

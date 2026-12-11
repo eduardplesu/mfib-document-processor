@@ -17,9 +17,6 @@
     "entraApplicationClientId": {
       "value": "<your-entra-app-client-id>"
     },
-    "allowedUsersGroupObjectId": {
-      "value": ""
-    },
     "appDisplayName": {
       "value": "Document Processor"
     },

@@ -1,7 +1,9 @@
 import type { ContainerClient } from "@azure/storage-blob";
 import type { TableClient } from "@azure/data-tables";
+import { randomUUID } from "node:crypto";
 import { getArchivesTable, getBlobService, getDocumentsTable, getJobsTable } from "./azure";
 import { config } from "./config";
+import { hasActivePiiLease } from "./pii/lease";
 import type { AuthenticatedUser } from "./types";
 
 export class SessionBusyError extends Error {
@@ -16,8 +18,11 @@ type StoredEntity = Record<string, unknown> & {
   rowKey?: string;
 };
 
-const ACTIVE_STATUSES = new Set(["uploading", "queued", "processing"]);
+const UPLOAD_STATUSES = new Set(["uploading", "finalizing"]);
+const ACTIVE_JOB_STATUSES = new Set(["queued", "processing", "cancelling"]);
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+const UPLOAD_EXPIRY_BUFFER_MS = 2 * 60_000;
+const DEFAULT_UPLOAD_VALIDITY_MS = 15 * 60_000;
 
 export async function clearUserSession(user: AuthenticatedUser): Promise<{
   deletedDocuments: number;
@@ -65,19 +70,61 @@ export async function clearUserSession(user: AuthenticatedUser): Promise<{
     }
   }
 
-  const hasActiveDocument = ownedDocuments.some((doc) => ACTIVE_STATUSES.has(String(doc.Status ?? "").toLowerCase()));
-  const hasActiveJob = ownedJobs.some((job) => ["finalizing", "queued", "processing", "cancelling"].includes(String(job.Status ?? "").toLowerCase()));
+  const now = Date.now();
+  const jobsById = new Map(ownedJobs.map((job) => [String(job.JobId ?? ""), job]));
+  const uploadIsExpired = (entity: StoredEntity) => {
+    const expires = Date.parse(String(entity.UploadSasExpiresAt ?? ""));
+    const created = Date.parse(String(entity.CreatedAt ?? ""));
+    const safeAfter = Number.isFinite(expires)
+      ? expires + UPLOAD_EXPIRY_BUFFER_MS
+      : Number.isFinite(created)
+        ? created + DEFAULT_UPLOAD_VALIDITY_MS + UPLOAD_EXPIRY_BUFFER_MS
+        : NaN;
+    return Number.isFinite(safeAfter) && safeAfter <= now;
+  };
+  const documentHasPendingUpload = (doc: StoredEntity) => {
+    const job = jobsById.get(String(doc.JobId ?? ""));
+    const docState = String(doc.Status ?? "").toLowerCase();
+    if (!UPLOAD_STATUSES.has(docState) && !(job && UPLOAD_STATUSES.has(String(job.Status ?? "").toLowerCase()))) {
+      return false;
+    }
+    return !uploadIsExpired(job ?? doc);
+  };
+  const hasPendingUpload = ownedDocuments.some(documentHasPendingUpload) ||
+    ownedJobs.some((job) => {
+      const expires = Date.parse(String(job.UploadSasExpiresAt ?? ""));
+      return Number.isFinite(expires) && expires + UPLOAD_EXPIRY_BUFFER_MS > now;
+    });
+  const hasActiveDocument = ownedDocuments.some((doc) =>
+    ["queued", "processing"].includes(String(doc.Status ?? "").toLowerCase()) &&
+    String(jobsById.get(String(doc.JobId ?? ""))?.Status ?? "").toLowerCase() !== "cleaning");
+  const hasActiveJob = ownedJobs.some((job) =>
+    ACTIVE_JOB_STATUSES.has(String(job.Status ?? "").toLowerCase()) || hasActivePiiLease(job, now));
   const hasActiveArchive = ownedArchives.some((archive) => ["queued", "processing"].includes(String(archive.Status ?? "").toLowerCase()));
-  if (hasActiveDocument || hasActiveJob || hasActiveArchive) {
+  if (hasPendingUpload || hasActiveDocument || hasActiveJob || hasActiveArchive) {
+    if (hasPendingUpload && !hasActiveDocument && !hasActiveJob && !hasActiveArchive) {
+      throw new SessionBusyError("Curățarea este disponibilă după expirarea autorizației de încărcare.");
+    }
     throw new SessionBusyError();
   }
-  for (const job of ownedJobs.filter((item) => item.Mode === "anonymization")) {
-    const expires = Date.parse(String(job.UploadSasExpiresAt ?? ""));
-    const created = Date.parse(String(job.CreatedAt ?? ""));
-    const safeAfter = Number.isFinite(expires) ? expires + 2 * 60_000 :
-      Number.isFinite(created) ? created + 65 * 60_000 : NaN;
-    if (!Number.isFinite(safeAfter) || safeAfter > Date.now()) {
-      throw new SessionBusyError("Curățarea este disponibilă după expirarea autorizației de încărcare a lotului de anonimizare.");
+
+  const cleanupId = randomUUID();
+  for (const job of ownedJobs) {
+    if (String(job.Status ?? "").toLowerCase() === "cleaning" &&
+        typeof job.CleanupId === "string" && job.CleanupId) continue;
+    const partitionKey = typeof job.partitionKey === "string" ? job.partitionKey : "owner";
+    const rowKey = typeof job.rowKey === "string" ? job.rowKey : `${ownerId}:${String(job.JobId ?? "")}`;
+    if (!job.etag) throw new SessionBusyError("Starea lotului nu poate fi blocată pentru curățare. Reîncearcă.");
+    try {
+      await jobsTable.updateEntity({
+        partitionKey, rowKey, Status: "cleaning", CleanupId: cleanupId,
+        PiiLeaseId: "", PiiLeaseUntil: "", CleanupStartedAt: new Date(now).toISOString()
+      }, "Merge", { etag: String(job.etag) });
+    } catch (error) {
+      if (error instanceof Error && "statusCode" in error && error.statusCode === 412) {
+        throw new SessionBusyError("Starea lotului s-a schimbat; reîncearcă curățarea.");
+      }
+      throw error;
     }
   }
 
