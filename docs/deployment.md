@@ -22,10 +22,11 @@ $clientId = az ad app create --display-name "Document Processor" --sign-in-audie
 .\scripts\deploy.ps1 -SubscriptionId <subscription-id> -TenantId <tenant-id> -EnvironmentName prod -Location westeurope -ResourceGroupName rg-document-processor -EntraApplicationClientId $clientId
 ```
 
-The script validates the active tenant/subscription, runs validation and `what-if`, and stops without provisioning unless `-ConfirmDeployment` is specified. Review all resource SKUs, regional availability, permissions, and costs before confirming. The portal plan requests asynchronous scaling so Azure can continue allocating its S1 worker when regional capacity is temporarily constrained.
+The script validates the active tenant/subscription, runs validation and `what-if`, and stops without provisioning unless `-ConfirmDeployment` is specified. Review all resource SKUs, regional availability, permissions, and costs before confirming. The portal defaults to B1; S1 and asynchronous scaling are optional through `appServiceSkuName`.
 
-PII anonymization is disabled by default. To prepare a deployment with the
-experimental feature enabled, pass `-EnablePiiRedaction`; the maximum is
+PII anonymization is disabled by default for portable/new deployments, and is
+enabled in the existing MFIB deployment. To prepare another deployment with the
+feature enabled, pass `-EnablePiiRedaction`; the maximum is
 currently capped at 10 pages per document and the default render resolution is
 300 DPI. The matching GitHub workflow inputs are also disabled/conservative by
 default. Enabling PII requires a reviewed `what-if`, successful identity and
@@ -55,5 +56,9 @@ installs Windows x64 optional native dependencies for `sharp` and
 `@napi-rs/canvas`. A Linux Functions target requires a separately validated
 Linux package and accessible deployment runner; the existing public GitHub
 runner cannot reach private endpoints.
+
+CI also creates a verified Linux x64 portal package containing PDF.js, Sharp and
+Canvas native binaries. Use that artifact for App Service rather than packaging
+the portal from a Windows workstation.
 
 No Azure deployment is run automatically from a clone or local build.

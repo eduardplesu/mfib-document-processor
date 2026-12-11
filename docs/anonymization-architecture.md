@@ -2,13 +2,11 @@
 
 ## Status and scope
 
-The anonymization module is an experimental, opt-in implementation. It is disabled
-unless `ENABLE_PII_REDACTION=true` is set for both the web application and the
-Functions worker. The Bicep template, deployment script, and GitHub workflow now
-expose this setting, but default it to false. This is a safe default for new or
-unreviewed deployments, not a decision to omit the PII feature. Enable it
-explicitly for the intended environment only after runtime, native dependencies,
-permissions, and end-to-end privacy checks pass there.
+The anonymization module is enabled in the existing MFIB deployment and remains
+opt-in for other installations. New portable deployments default
+`ENABLE_PII_REDACTION` to false for safety; the MFIB environment explicitly sets
+it to true on both the web application and Functions worker. Enable it only
+after runtime, native dependencies, permissions, and privacy checks pass.
 
 The default worker limit is 10 pages per document (`PII_MAX_PAGES`); the default
 rendering resolution is 300 DPI (`REDACTION_RENDER_DPI`). These are application
@@ -28,7 +26,7 @@ flowchart LR
   CU -->|Text, spans and page coordinates| Review[(Private review artifacts)]
   Worker -->|Auto-detected language and text chunks| Language[Azure Language PII: All categories]
   Language --> Worker
-  Worker -->|Deterministic Romanian rules| Review
+  Worker -->|Explicit user identifiers only| Review
   Web -->|Authorized page preview and decisions| Review
   Worker -->|Rasterize and replace pixels| Candidate[(Private candidates)]
   Candidate -->|Second OCR and PII check| CU
@@ -66,6 +64,11 @@ new exceptions are shown for review instead of publishing the output. A technica
 pass is not proof that all personal data was detected. Modifying the document
 invalidates original digital signatures.
 
+When the candidate preview is explicitly accepted, mapped pending exceptions are
+approved, unmapped exceptions are rejected, and the candidate is finalized. The
+worker rebuilds the accepted masks and performs structural validation without a
+redundant Language `All` pass after the human sign-off.
+
 For Markdown, approved spans and words intersecting approved visual regions are
 replaced before export. An unmappable region blocks Markdown output. Optional
 pseudonyms are consistent within the owner/tenant/job scope; the private mapping
@@ -83,6 +86,8 @@ included in reports or archives.
 Session cleanup removes the user's originals, review artifacts, mappings, outputs,
 archives, and metadata when no related operation is active. For anonymization
 uploads it also waits until the upload SAS has expired, plus a two-minute buffer.
+The UI exposes the remaining validity interval instead of presenting the live
+upload token as an unexplained cleanup error.
 Cancellation cannot guarantee that an OCR request already accepted by Azure has
 stopped. Blob soft delete, versioning, backups, and service-side retention may
 retain data after logical deletion; verify the policies in the target environment.
@@ -128,7 +133,8 @@ target region, meter and observed volumes from the official
 [Storage](https://azure.microsoft.com/pricing/details/storage/blobs/) pricing
 pages. No regional cost estimate has been validated for this implementation.
 
-The existing digitization and anonymization flows do not yet share OCR results.
+The existing digitization and anonymization flows do not yet share the same OCR
+artifact, although they now share Markdown refinement and quality logic.
 User-defined regular expressions, contextual Foundry detection, automatic
 signature/photo detection, and dedicated cost telemetry are not implemented.
 Mark visual regions manually. Large-volume

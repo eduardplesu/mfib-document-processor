@@ -1,4 +1,4 @@
-# Implementation checklist
+# Implementation and deployment status
 
 ## Delivered in this repository
 
@@ -6,20 +6,25 @@
 - [x] App Service Authentication configuration, role checks, owner checks, and local-only development identity.
 - [x] Private Blob/Queue/Table resources, Managed Identity roles, short-lived blob upload SAS, and file signature checks.
 - [x] Persistent job/document metadata and a queue/timer Azure Functions worker.
-- [x] Document Intelligence v4.0 `2024-11-30` `prebuilt-layout:analyzeBatch` submission and polling.
-- [x] Shared Excel exporter, raw layout JSON, native Markdown content, manifest, and structural warnings.
+- [x] Content Understanding `2026-06-01-preview` and Document Intelligence fallback for OCR.
+- [x] Shared Markdown refinement and OCR quality modules used by both direct and queued processing.
+- [x] Markdown content, structural warnings, ETag-checked downloads, and streamed ZIP archives.
 - [x] Asynchronous streamed ZIP creation and configured archive expiry.
 - [x] Bicep resources for standard and private-endpoint profiles, Entra bootstrap, deployment scripts, CI, and manual deployment workflow.
-- [x] Synthetic F3 fixture and focused local unit tests.
+- [x] Language-first anonymization with automatic language detection, `All` PII categories, mapped auto-approval, black candidate previews, and one-click candidate sign-off.
+- [x] Session cleanup fencing with ETag/lease checks, legacy upload recovery, and SAS-expiry countdown.
+- [x] Explicit Entra app-role enforcement and removal of the unused group-setting control.
+- [x] 101 focused unit/integration/security tests and GitHub Actions validation.
+- [x] Deployed to the existing MFIB `mfib-ops` resources and verified live.
 
-## Required before production
+## Remaining production hardening
 
-- [ ] Entra administrator configures the App Service managed-identity federated credential, grants any required consent, and assigns user/group app roles.
-- [ ] Run Bicep `what-if` and deploy only after verifying tenant, subscription, region, quotas, and budget approval.
-- [ ] Build/deploy app and Functions in a test tenant; verify all managed-identity role assignments and Storage/Document Intelligence access.
 - [ ] Validate private DNS, VPN access, and Document Intelligence access to private Storage when hardened mode is enabled.
-- [ ] Run live batch OCR tests against representative synthetic files and verify `sourceUrl` to document ID mapping.
-- [ ] Add/execute integration, cross-user, retry/recovery, and browser end-to-end tests.
+- [ ] Expand browser end-to-end coverage for candidate review, cleanup countdown, and mobile upload.
 - [ ] Verify CSP, rate limits, malware-scanning decision, storage lifecycle, and security/dependency scans.
+- [ ] Establish regional PII cost estimates from measured production-like volumes.
 
-See the deployment plan for the current Azure deployment and validation status; infrastructure provisioning alone does not establish that the application works end to end.
+The current MFIB deployment uses B1 App Service and Y1 Windows Functions, with
+PII enabled at 10 pages/document and 300 DPI. New portable deployments default PII
+off. The tagged validation report is expected to show zero residual detections for
+a successfully published candidate.
