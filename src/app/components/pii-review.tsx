@@ -111,12 +111,33 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
     } finally { setBusy(false); }
   }
 
-  async function finalize() {
+  async function finalize(acceptCandidate = false) {
     if (!data) return;
     setBusy(true); setError("");
     try {
+      let etag = data.etag;
+      if (acceptCandidate && data.document.hasValidationPreview) {
+        const approveCandidate = await fetch(`/api/pii/documents/${documentId}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json", "if-match": etag },
+          body: JSON.stringify({
+            decisions: data.detections
+              .filter((item) => item.status === "pending")
+              .map((item) => ({
+                id: item.id,
+                status: item.mappingStatus === "mapped" ? "approved" : "rejected"
+              }))
+          })
+        });
+        const reviewPayload = await approveCandidate.json() as { etag?: string; error?: string };
+        if (!approveCandidate.ok || !reviewPayload.etag) {
+          throw new Error(reviewPayload.error ?? "Nu s-a putut accepta candidatul.");
+        }
+        etag = reviewPayload.etag;
+        await load();
+      }
       const response = await fetch(`/api/pii/documents/${documentId}/finalize`, {
-        method: "POST", headers: { "if-match": data.etag }
+        method: "POST", headers: { "if-match": etag }
       });
       const payload = await response.json() as { error?: string };
       if (!response.ok) throw new Error(payload.error ?? "Nu s-a putut porni exportul.");
@@ -209,6 +230,11 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
   return <section className="pii-review" aria-label="Verificare anonimizare">
     <div className="toolbar">
       <strong>Verificare: {data?.document.originalName ?? "document"}</strong>
+      {data?.document.hasValidationPreview && <button type="button" className="button"
+        disabled={busy}
+        onClick={() => void finalize(true)}>
+        Acceptă candidatul și exportă
+      </button>}
       {data?.document.status === "review" && <button type="button" className="button"
         disabled={busy || data.detections.some((item) => item.status === "pending")}
         onClick={() => void finalize()}>
@@ -223,8 +249,15 @@ export function PiiReview({ documentId, onClose, onRefresh }: {
         Validarea tehnică: {data.document.technicalValidationPassed ? "trecută" : "nefinalizată"}.
         Detectarea automată nu garantează eliminarea tuturor datelor personale.
       </div>
-      {(data.hasOcrWarnings || data.document.warning) &&
-        <p className="error" role="alert">{data.document.warning || "Calitatea OCR necesită atenție."}</p>}
+      {!data.document.hasValidationPreview && (data.hasOcrWarnings || data.document.warning) &&
+        <div className="notice" role="status">
+          OCR-ul a indicat zone care pot necesita poziționare manuală. Folosește preview-ul și
+          corectează numai zonele vizibile.
+        </div>}
+      {data.document.hasValidationPreview && <div className="notice">
+        Acesta este PDF-ul candidat deja redactat. Acceptă candidatul dacă arată corect;
+        detecțiile cu coordonate sunt aprobate, iar cele fără coordonate sunt respinse.
+      </div>}
       <div className="pii-review-grid">
         <div>
           <div className="pii-review-controls">
