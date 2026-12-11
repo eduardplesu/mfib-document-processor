@@ -109,6 +109,11 @@ the on-demand renderer remains as fallback for older artifacts. The Functions
 worker loads PII processing code on demand, so a disabled module does not load
 native image libraries at startup.
 
+The direct web OCR path and queued Functions OCR path now share the same
+Markdown refinement and OCR quality modules. This keeps table/header repair,
+confidence validation, deterministic fallbacks, and LLM output checks aligned
+regardless of which OCR execution path processes the document.
+
 ## Costs and limitations
 
 An ordinary document incurs OCR for its original and for its redacted candidate,

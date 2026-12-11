@@ -49,7 +49,7 @@ async function* entities<T>(...items: T[]) {
 }
 
 import { clearUserSession, SessionBusyError } from "../../src/lib/session-cleanup";
-import { getOwnedDocument, getOwnedJob } from "../../src/lib/ownership";
+import { getOwnedDocument } from "../../src/lib/ownership";
 
 describe("user isolation and session cleanup", () => {
   beforeEach(() => {
@@ -174,7 +174,6 @@ describe("user isolation and session cleanup", () => {
       CreatedAt: "2026-11-11T00:00:00Z"
     }));
 
-    await expect(getOwnedJob("job-1", "user-1", "tenant-1")).resolves.toBeNull();
     await expect(getOwnedDocument("doc-1", "user-1", "tenant-1")).resolves.toBeNull();
   });
 

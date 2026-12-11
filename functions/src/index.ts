@@ -6,6 +6,8 @@ import { QueueClient } from "@azure/storage-queue";
 import { ZipArchive } from "archiver";
 import { Readable } from "node:stream";
 import { resultBlobName } from "./result-blob.js";
+import { refineMarkdownWithLlm } from "../../src/lib/markdown-refinement.js";
+import { evaluateOcrQuality } from "../../src/lib/ocr-quality.js";
 import type { PiiWorkerDependencies } from "./pii-worker.js";
 import { allowedOutputFormats, isPiiOutputFormat, parsePiiOutputEtags, type ProcessingMode } from "../../src/lib/pii/records";
 
@@ -238,7 +240,7 @@ async function reconcileJobOperation(
       const analyze = (raw.analyzeResult ?? raw) as Record<string, unknown>;
       const pageCount = Array.isArray(analyze.pages) ? analyze.pages.length : 0;
       const tableData = Array.isArray(analyze.tables) ? analyze.tables as Array<Record<string, unknown>> : [];
-      const warnings = qualityWarnings(analyze, tableData);
+      const warnings = evaluateOcrQuality(analyze, tableData);
       const exported = await writeOutputs(doc, jobId, analyze, tableData, warnings);
       const status = exported.warnings.length ? "review" : "completed";
       await documents.updateEntity({
@@ -270,7 +272,18 @@ async function writeOutputs(
   const container = blobs.getContainerClient(process.env.OUTPUTS_CONTAINER ?? "outputs");
   const prefix = `${jobId}/${String(doc.DocumentId)}`;
   const rawMarkdown = String(analyze.content ?? "");
-  const markdown = await refineWorkerMarkdownWithLlm(rawMarkdown);
+  const endpoint = process.env.DOCUMENT_INTELLIGENCE_ENDPOINT ?? "";
+  const token = endpoint && process.env.OPENAI_DEPLOYMENT_NAME
+    ? await credential.getToken("https://cognitiveservices.azure.com/.default")
+    : null;
+  const markdown = await refineMarkdownWithLlm(
+    endpoint,
+    rawMarkdown,
+    undefined,
+    undefined,
+    String(doc.OriginalName ?? "document"),
+    token?.token
+  );
   const allWarnings = [...new Set(warnings)];
   const entries: Array<[string, Buffer | string, string]> = [
     ["content.md", markdown, "text/markdown; charset=utf-8"]
@@ -283,103 +296,6 @@ async function writeOutputs(
   return { outputs: entries.map(([name]) => name), warnings: allWarnings };
 }
 
-async function refineWorkerMarkdownWithLlm(rawMarkdown: string): Promise<string> {
-  if (!rawMarkdown.trim()) return rawMarkdown;
-  const endpoint = process.env.DOCUMENT_INTELLIGENCE_ENDPOINT;
-  const deployment = process.env.OPENAI_DEPLOYMENT_NAME;
-  const rawPages = rawMarkdown
-    .split(/<!--\s*PageBreak\s*-->/i)
-    .map((p) => p.trim())
-    .filter((p) => p.length > 0);
-  if (!endpoint || !deployment) {
-    return rawPages.join("\n\n---\n\n");
-  }
-  try {
-    const token = await credential.getToken("https://cognitiveservices.azure.com/.default");
-    if (!token?.token) return rawPages.join("\n\n---\n\n");
-    const openAiApiVersion = process.env.OPENAI_API_VERSION ?? "2024-10-21";
-    const url = new URL(`${endpoint.replace(/\/$/, "")}/openai/deployments/${encodeURIComponent(deployment)}/chat/completions`);
-    url.searchParams.set("api-version", openAiApiVersion);
-
-    const refinedPages = new Array<string>(rawPages.length);
-    for (let offset = 0; offset < rawPages.length; offset += 4) {
-      const indexes = Array.from({ length: Math.min(4, rawPages.length - offset) }, (_, i) => offset + i);
-      await Promise.all(indexes.map(async (idx) => {
-        const pageText = rawPages[idx];
-        try {
-          const response = await fetch(url, {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${token.token}`,
-              "content-type": "application/json"
-            },
-            body: JSON.stringify({
-              messages: [
-                {
-                  role: "system",
-                  content: [
-                    `Ești un auditor tehnic și financiar expert în reconstrucția documentelor românești (pagina ${idx + 1} din ${rawPages.length}).`,
-                    "Corectează erorile optice de recunoaștere a cuvintelor și reconstruiește fidel tabelele (facturi, centralizatoare, formulare RC, devize F3, liste C6-C9), eliminând comentariile <!-- PageFooter/Header --> și referințele ![](signatures/...).",
-                    "NU rezuma, NU omite niciun rând și NU șterge niciodată semnele minus (-) din fața cantităților sau sumelor financiare.",
-                    "Returnează EXCLUSIV conținutul Markdown curățat al acestei pagini, fără blocuri ```markdown."
-                  ].join("\n")
-                },
-                { role: "user", content: pageText }
-              ]
-            }),
-            signal: AbortSignal.timeout(45_000)
-          });
-          if (!response.ok) {
-            refinedPages[idx] = pageText;
-            return;
-          }
-          const data = await response.json() as { choices?: Array<{ finish_reason?: string; message?: { content?: string } }> };
-          const choice = data.choices?.[0];
-          const cleaned = choice?.message?.content?.trim();
-          if (!cleaned || choice?.finish_reason === "length") {
-            refinedPages[idx] = pageText;
-            return;
-          }
-          refinedPages[idx] = cleaned.replace(/^```(?:markdown|md)?\r?\n/i, "").replace(/\r?\n```$/i, "").trim();
-        } catch {
-          refinedPages[idx] = pageText;
-        }
-      }));
-    }
-    return refinedPages.join("\n\n---\n\n");
-  } catch {
-    return rawPages.join("\n\n---\n\n");
-  }
-}
-
-function qualityWarnings(analyze: Record<string, unknown>, tables: Array<Record<string, unknown>>): string[] {
-  const warnings: string[] = [];
-  if (!String(analyze.content ?? "").trim()) warnings.push("Nu a fost recunoscut text.");
-  const pages = Array.isArray(analyze.pages) ? analyze.pages as Array<Record<string, unknown>> : [];
-  let confidenceSum = 0;
-  let confidenceCount = 0;
-  for (const page of pages) {
-    const words = Array.isArray(page.words) ? page.words as Array<Record<string, unknown>> : [];
-    for (const word of words) {
-      const conf = Number(word.confidence);
-      if (Number.isFinite(conf)) {
-        confidenceSum += conf;
-        confidenceCount++;
-      }
-    }
-  }
-  if (confidenceCount > 0 && confidenceSum / confidenceCount < 0.75) {
-    warnings.push("Încredere OCR scăzută; verificați manual valorile extrase.");
-  }
-  for (const [index, table] of tables.entries()) {
-    const rows = Number(table.rowCount ?? 0), columns = Number(table.columnCount ?? 0);
-    const cells = (table.cells ?? []) as Array<Record<string, unknown>>;
-    if (!rows || !columns || cells.some((cell) => Number(cell.rowIndex) >= rows || Number(cell.columnIndex) >= columns)) {
-      warnings.push(`Structură de tabel incorectă la tabelul ${index + 1}.`);
-    }
-  }
-  return warnings;
-}
 
 function containerBase(name: string): string {
   return `${accountUrl.replace(/\/$/, "")}/${name}`;
