@@ -1,28 +1,6 @@
-import { getDocumentsTable, getJobsTable } from "./azure";
+import { getDocumentsTable } from "./azure";
 import { allowedOutputFormats, parsePiiOutputEtags, type ProcessingMode } from "./pii/records";
-import type { DocumentRecord, DocumentStatus, JobRecord, JobStatus } from "./types";
-
-export async function getOwnedJob(jobId: string, ownerId: string, tenantId?: string): Promise<JobRecord | null> {
-  try {
-    const entity = await getJobsTable().getEntity("owner", `${ownerId}:${jobId}`);
-    if (String(entity.OwnerId) !== ownerId) return null;
-    if (tenantId && String(entity.TenantId) !== tenantId) return null;
-    return {
-      jobId: String(entity.JobId),
-      ownerId: String(entity.OwnerId),
-      tenantId: String(entity.TenantId),
-      status: String(entity.Status) as JobStatus,
-      createdAt: String(entity.CreatedAt),
-      documentCount: Number(entity.DocumentCount),
-      completedCount: Number(entity.CompletedCount),
-      failedCount: Number(entity.FailedCount),
-      mode: entity.Mode === "anonymization" ? "anonymization" : "digitization"
-    };
-  } catch (error) {
-    if (error instanceof Error && "statusCode" in error && error.statusCode === 404) return null;
-    throw error;
-  }
-}
+import type { DocumentRecord, DocumentStatus } from "./types";
 
 export async function getOwnedDocument(documentId: string, ownerId: string, tenantId?: string): Promise<DocumentRecord | null> {
   const tenantFilter = tenantId ? ` and TenantId eq '${tenantId.replaceAll("'", "''")}'` : "";

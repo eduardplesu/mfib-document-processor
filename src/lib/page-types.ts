@@ -138,7 +138,7 @@ export function stripRepeatedRunningHeaders(rawPages: string[]): string[] {
   });
 }
 
-export function repairPageMarkdownDeterministic(rawPage: string, _pageType?: PageDocumentType): string {
+export function repairPageMarkdownDeterministic(rawPage: string): string {
   let text = rawPage
     .replace(/<!--\s*Page(?:Header|Footer|Number|Break).*?-->/gi, "")
     .replace(/!\[[^\]]*\]\((?:signatures|figures)\/[^)]+\)/gi, "")
