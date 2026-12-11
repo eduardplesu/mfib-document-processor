@@ -189,9 +189,11 @@ describe("user isolation and session cleanup", () => {
     }));
     mocks.archives.listEntities.mockReturnValue(entities());
 
-    await expect(clearUserSession({
+    const failure = clearUserSession({
       objectId: "user-1", tenantId: "tenant-1", name: "User One", roles: ["Processor.User"]
-    })).rejects.toThrow("expirarea autorizației");
+    });
+    await expect(failure).rejects.toMatchObject({ retryAfterSeconds: expect.any(Number) });
+    await expect(failure).rejects.toThrow("token de încărcare");
     expect(mocks.jobs.deleteEntity).not.toHaveBeenCalled();
     expect(mocks.documents.deleteEntity).not.toHaveBeenCalled();
   });
@@ -277,7 +279,7 @@ describe("user isolation and session cleanup", () => {
 
     await expect(clearUserSession({
       objectId: "user-1", tenantId: "tenant-1", name: "User One", roles: ["Processor.User"]
-    })).rejects.toThrow("expirarea autorizației");
+    })).rejects.toThrow("token de încărcare");
     expect(mocks.jobs.updateEntity).not.toHaveBeenCalled();
   });
 

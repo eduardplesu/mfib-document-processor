@@ -223,4 +223,19 @@ describe("PII export integration", () => {
     });
     expect([...mocks.blobs.keys()].some((key) => key.startsWith("outputs:"))).toBe(true);
   }, 30_000);
+
+  it("honors explicit sign-off on the validation candidate without starting another PII pass", async () => {
+    await beginPiiExport(deps, job, { ...mocks.document }, settings, checkActive);
+    mocks.document.AllowSignedOffResiduals = true;
+    mocks.read.mockResolvedValue({
+      status: "succeeded",
+      payload: validationResult("Role text")
+    });
+    mocks.detect.mockClear();
+    await finishPiiValidation(deps, job, { ...mocks.document }, settings, checkActive);
+    expect(mocks.detect).not.toHaveBeenCalled();
+    expect(mocks.document).toMatchObject({
+      Status: "completed", TechnicalValidationPassed: true, AllowSignedOffResiduals: false
+    });
+  }, 30_000);
 });

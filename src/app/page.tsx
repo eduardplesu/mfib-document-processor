@@ -19,14 +19,11 @@ const labels: Record<string, string> = {
 
 function hasPendingUpload(document: Doc, now = Date.now()): boolean {
   if (document.jobStatus === "cleaning") return false;
-  if (document.status !== "uploading" && !["uploading", "finalizing"].includes(document.jobStatus ?? "")) {
-    return false;
-  }
   const expires = Date.parse(document.uploadExpiresAt ?? "");
+  if (Number.isFinite(expires)) return expires + 2 * 60_000 > now;
+  if (document.status !== "uploading" && !["uploading", "finalizing"].includes(document.jobStatus ?? "")) return false;
   const created = Date.parse(document.createdAt ?? "");
-  const safeAfter = Number.isFinite(expires)
-    ? expires + 2 * 60_000
-    : Number.isFinite(created) ? created + 17 * 60_000 : Infinity;
+  const safeAfter = Number.isFinite(created) ? created + 17 * 60_000 : Infinity;
   return safeAfter > now;
 }
 
@@ -195,6 +192,13 @@ export default function Home() {
       ["cancelling"].includes(d.jobStatus ?? "")) ||
     (archive !== null && ["queued", "processing"].includes(archive.status));
   const canClearSession = documents.length > 0 && !hasActiveProcessing && !clearing;
+  const cleanupWaitSeconds = Math.max(0, ...documents.map((document) => {
+    const expires = Date.parse(document.uploadExpiresAt ?? "");
+    return Number.isFinite(expires) ? Math.ceil((expires + 2 * 60_000 - Date.now()) / 1000) : 0;
+  }));
+  const cleanupWaitLabel = cleanupWaitSeconds > 0
+    ? `Token de încărcare activ: curățare disponibilă în ${Math.ceil(cleanupWaitSeconds / 60)} min`
+    : "";
 
   async function upload() {
     setBusy(true); setError(""); setSessionNotice("");
@@ -287,9 +291,13 @@ export default function Home() {
     setSessionNotice("");
     try {
       const response = await fetch("/api/jobs", { method: "DELETE" });
-      const payload = await response.json() as { error?: string; deletedDocuments?: number };
+      const payload = await response.json() as {
+        error?: string; deletedDocuments?: number; retryAfterSeconds?: number
+      };
       if (!response.ok) {
-        setError(payload.error ?? "Nu s-a putut curăța sesiunea.");
+        setError(payload.retryAfterSeconds
+          ? `${payload.error ?? "Curățarea este temporar indisponibilă."} Reîncearcă în ${Math.ceil(payload.retryAfterSeconds / 60)} min.`
+          : payload.error ?? "Nu s-a putut curăța sesiunea.");
         return;
       }
       setDocuments([]);
@@ -405,7 +413,10 @@ export default function Home() {
         <div className="toolbar"><strong>Documente procesate</strong><input aria-label="Caută documente" placeholder="Caută după nume..." value={filter} onChange={(e) => setFilter(e.target.value)} />
           <button className="button secondary" type="button" disabled={!selectableVisibleIds.length} onClick={() => toggleSelectAllVisible(!allVisibleSelected)}>{allVisibleSelected ? "Deselectează toate" : "Selectează toate"}</button>
           <button className="button" disabled={!selected.length || archiving} onClick={() => void createArchive()}>{archiving ? "Se descarcă ZIP..." : `Descarcă selecția ca ZIP${selected.length ? ` (${selected.length})` : ""}`}</button>
-          <button className="button secondary" type="button" disabled={!canClearSession} onClick={() => void clearSession()}>{clearing ? "Se curăță sesiunea..." : "Curăță sesiunea"}</button></div>
+          <button className="button secondary" type="button" title={cleanupWaitLabel}
+            disabled={!canClearSession} onClick={() => void clearSession()}>
+            {clearing ? "Se curăță sesiunea..." : "Curăță sesiunea"}
+          </button>{cleanupWaitLabel && <small>{cleanupWaitLabel}</small>}</div>
         <p className="intro" style={{ padding: "0 16px" }}>{digitalDocuments.filter((document) => ["completed", "review"].includes(document.status)).length} din {digitalDocuments.length} documente finalizate</p>
         {sessionNotice && <div className="notice" role="status">{sessionNotice}</div>}
         {archive && <div className="notice">{archive.status === "completed" && archive.downloadUrl ? <button type="button" className="output-link" onClick={() => void downloadFile(archive.downloadUrl!, `documente-${archive.archiveId.slice(0, 8)}.zip`)}>Arhiva este gata — apasă aici dacă descărcarea nu a pornit automat</button> : archive.status === "failed" ? "Generarea arhivei a eșuat." : "Se pregătește arhiva..."}</div>}
@@ -417,6 +428,7 @@ export default function Home() {
       <div hidden={module !== "anonymization"}>
         <PiiModule documents={documents} enabled={piiEnabled} refresh={refresh} download={downloadFile}
           clearSession={clearSession} canClearSession={canClearSession} clearing={clearing}
+          cleanupWaitLabel={cleanupWaitLabel}
           sessionNotice={sessionNotice} sessionError={error} />
       </div>
     </main>

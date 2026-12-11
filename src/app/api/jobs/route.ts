@@ -84,7 +84,16 @@ export async function DELETE(request: NextRequest) {
     return Response.json(summary, { headers: { "cache-control": "private, no-store" } });
   } catch (error) {
     if (error instanceof SessionBusyError) {
-      return Response.json({ error: error.message }, { status: 409, headers: { "cache-control": "private, no-store" } });
+      return Response.json({
+        error: error.message,
+        ...(error.retryAfterSeconds > 0 ? { retryAfterSeconds: error.retryAfterSeconds } : {})
+      }, {
+        status: 409,
+        headers: {
+          "cache-control": "private, no-store",
+          ...(error.retryAfterSeconds > 0 ? { "retry-after": String(error.retryAfterSeconds) } : {})
+        }
+      });
     }
     console.error("SESSION_CLEANUP_FAILED");
     return Response.json({ error: "Nu s-a putut curăța sesiunea. Reîncearcă după câteva secunde." },

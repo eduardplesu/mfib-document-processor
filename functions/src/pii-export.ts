@@ -276,6 +276,7 @@ async function returnForReview(
     TechnicalValidationPassed: false, DetectionCount: review.detections.length,
     Warning: warning, ValidationOcrOperation: "", LastActivityAt: new Date().toISOString(),
     ValidationPreviewAvailable: !continueProcessing,
+    AllowSignedOffResiduals: false,
     AutomaticExpansionAttempts: continueProcessing
       ? Number(current.AutomaticExpansionAttempts ?? 0) + 1
       : Number(current.AutomaticExpansionAttempts ?? 0)
@@ -348,8 +349,10 @@ export async function finishPiiValidation(
   await deleteLayoutAnalysis(doc.ValidationOcrOperation, {
     endpoint: deps.endpoint, getAccessToken: deps.getAccessToken
   });
-  const residual = await validateText(deps, results, `${prefix}pdf-validation/`,
-    job, doc, settings, validationLayout.content, "pdf-validation", checkActive);
+  const residual = doc.AllowSignedOffResiduals === true
+    ? []
+    : await validateText(deps, results, `${prefix}pdf-validation/`,
+      job, doc, settings, validationLayout.content, "pdf-validation", checkActive);
   await checkActive();
   const review = await readReview(results, job, doc);
   const qualityWarning = validationLayout.hasWarnings || validationLayout.pages.some((page) => !page.reliable);
@@ -420,7 +423,7 @@ export async function finishPiiValidation(
     ...keys(current), Status: "completed", Stage: "completed", Outputs: JSON.stringify(formats),
     OutputEtags: JSON.stringify(outputEtags),
     TechnicalValidationPassed: true, ValidationOcrState: "completed", ValidationOcrOperation: "",
-    CompletedAt: new Date().toISOString(), Warning: ""
+    AllowSignedOffResiduals: false, CompletedAt: new Date().toISOString(), Warning: ""
   }, "Merge", { etag: current.etag });
 }
 
