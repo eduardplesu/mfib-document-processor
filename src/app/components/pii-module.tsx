@@ -26,6 +26,7 @@ export function PiiModule(props: {
   clearSession: () => Promise<void>;
   canClearSession: boolean;
   clearing: boolean;
+  cleanupWaitLabel: string;
   sessionNotice: string;
   sessionError: string;
 }) {
@@ -271,8 +272,10 @@ export function PiiModule(props: {
         <button type="button" className="button" disabled={!selected.length || archiving} onClick={() => void createArchive()}>
           {archiving ? "Se pregătește ZIP..." : `Descarcă selecția ca ZIP${selected.length ? ` (${selected.length})` : ""}`}
         </button>
-        <button type="button" className="button secondary" disabled={!props.canClearSession || busy}
+        <button type="button" className="button secondary" title={props.cleanupWaitLabel}
+          disabled={!props.canClearSession || busy}
           onClick={() => void props.clearSession()}>{props.clearing ? "Se curăță..." : "Curăță sesiunea"}</button>
+        {props.cleanupWaitLabel && <small className="pii-table-detail">{props.cleanupWaitLabel}</small>}
       </div>
       {props.sessionNotice && <div className="notice" role="status">{props.sessionNotice}</div>}
       {props.sessionError && <p className="error" role="alert">{props.sessionError}</p>}

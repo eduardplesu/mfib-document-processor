@@ -160,4 +160,17 @@ describe("PII review API authorization and concurrency", () => {
     expect(mocks.leaseId).toBe("");
     expect(mocks.releaseCount).toBe(2);
   });
+
+  it("marks finalization from a validation candidate as signed off", async () => {
+    mocks.document.ValidationPreviewAvailable = true;
+    await PATCH(patch('"review-1"'), context);
+    const response = await finalizeReview(new NextRequest(
+      `https://example.test/api/pii/documents/${documentId}/finalize`,
+      { method: "POST", headers: { "if-match": '"review-2"' } }
+    ), context);
+    expect(response.status).toBe(202);
+    expect(mocks.document).toMatchObject({
+      Status: "queued", HumanReviewCompleted: true, AllowSignedOffResiduals: true
+    });
+  });
 });

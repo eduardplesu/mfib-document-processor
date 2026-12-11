@@ -64,7 +64,8 @@ export async function POST(request: NextRequest, { params }: Context) {
         await getDocumentsTable().updateEntity({
           partitionKey: document.jobId, rowKey: documentId, Status: "queued", Stage: "redacting",
           HumanReviewCompleted: true, TechnicalValidationPassed: false,
-          OcrQualityWarning: false, Warning: ""
+          OcrQualityWarning: false, Warning: "",
+          AllowSignedOffResiduals: document.validationPreviewAvailable === true
         }, "Merge", { etag: document.etag });
         current = await jobs.getEntity("owner", `${user.objectId}:${document.jobId}`);
         if (current.PiiLeaseId !== leaseId) throw new Error("PII review lost its job lease.");

@@ -28,6 +28,7 @@ export interface DocumentRecord {
   ocrQualityWarning?: boolean;
   exportAttempt?: string;
   validationPreviewAvailable?: boolean;
+  allowSignedOffResiduals?: boolean;
   etag?: string;
 }
 

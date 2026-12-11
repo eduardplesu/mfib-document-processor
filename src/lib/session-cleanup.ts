@@ -7,7 +7,10 @@ import { hasActivePiiLease } from "./pii/lease";
 import type { AuthenticatedUser } from "./types";
 
 export class SessionBusyError extends Error {
-  constructor(message = "Nu se poate curăța sesiunea cât timp există documente sau arhive în curs de procesare.") {
+  constructor(
+    message = "Nu se poate curăța sesiunea cât timp există documente sau arhive în curs de procesare.",
+    readonly retryAfterSeconds = 0
+  ) {
     super(message);
     this.name = "SessionBusyError";
   }
@@ -103,7 +106,16 @@ export async function clearUserSession(user: AuthenticatedUser): Promise<{
   const hasActiveArchive = ownedArchives.some((archive) => ["queued", "processing"].includes(String(archive.Status ?? "").toLowerCase()));
   if (hasPendingUpload || hasActiveDocument || hasActiveJob || hasActiveArchive) {
     if (hasPendingUpload && !hasActiveDocument && !hasActiveJob && !hasActiveArchive) {
-      throw new SessionBusyError("Curățarea este disponibilă după expirarea autorizației de încărcare.");
+      const retryAfter = Math.max(1, ...ownedJobs.map((job) => {
+        const expires = Date.parse(String(job.UploadSasExpiresAt ?? ""));
+        return Number.isFinite(expires)
+          ? Math.ceil((expires + UPLOAD_EXPIRY_BUFFER_MS - now) / 1000)
+          : 0;
+      }));
+      throw new SessionBusyError(
+        "Un token de încărcare este încă valid. Curățarea devine disponibilă automat când expiră.",
+        retryAfter
+      );
     }
     throw new SessionBusyError();
   }
