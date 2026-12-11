@@ -1,9 +1,52 @@
-# Data formats
+# Formate de date
 
-Each successful document has one private Blob output under `{jobId}/{documentId}/`:
+## Digitalizare
 
-- `document.content.md` — complete, cleaned Markdown content from Content Understanding or Document Intelligence.
+Pentru fiecare document valid:
 
-An archive contains a collision-safe directory per document. OCR text and filenames are untrusted input, so archive paths are created from sanitized basenames rather than source paths.
+```text
+{jobId}/{documentId}/document.content.md
+```
 
-Negative and localized number text is not normalized or rounded. Page-spanning tables remain separate unless the source service itself reports them as one table. Searchable PDF is not generated.
+`document.content.md` conține textul extras și structurat. Textul negativ,
+localizat și valorile numerice nu sunt rotunjite automat. Tabelele rămân separate
+dacă serviciul OCR le raportează ca tabele separate.
+
+## Anonimizare
+
+Artefactele interne:
+
+```text
+results/{jobId}/{documentId}/pii/review.json
+results/{jobId}/{documentId}/pii/layout.json
+results/{jobId}/{documentId}/pii/preview-{page}.png
+results/{jobId}/{documentId}/pii/exports/{attempt}/candidate.pdf
+```
+
+Output-uri publicabile:
+
+```text
+outputs/{jobId}/{documentId}/document.redacted.pdf
+outputs/{jobId}/{documentId}/document.redacted.md
+outputs/{jobId}/{documentId}/document.redaction-report.json
+outputs/{jobId}/{documentId}/document.validation-report.json
+```
+
+## Rapoarte
+
+Raportul de validare pentru un export reușit conține:
+
+- `documentId`;
+- `pageCount`;
+- `technicalValidationPassed: true`;
+- `humanReviewCompleted: true`;
+- `residualDetections: 0`;
+- notă privind limitele validării automate.
+
+Raportul nu conține valorile PII originale.
+
+## Arhivă ZIP
+
+Arhiva folosește un director sigur pentru fiecare document. Numele de fișier și
+textul OCR sunt tratate ca input neîncredere; căile sunt generate din identificatori
+și basename-uri sanitizate.

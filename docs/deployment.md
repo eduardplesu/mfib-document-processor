@@ -1,64 +1,148 @@
-# Deployment
+# Instalare și deployment în Azure
 
-## Prerequisites
+## Ce pregătește deployment-ul
 
-- Azure CLI/Bicep, PowerShell 7, Node.js 24, and a verified tenant/subscription.
-- Azure permissions to create the resources and assign built-in data roles.
-- Entra administrator for app roles, consent, and the App Service managed-identity federated credential.
+Soluția folosește Bicep ca sursă de adevăr și generează ARM în
+`infra/azuredeploy.json`. Deployment-ul creează/actualizează portalul, workerul,
+Storage, AI Services, monitorizarea, identitățile și rolurile.
 
-## Local Bicep checks
+## Cerințe
+
+- Azure CLI și Bicep;
+- PowerShell 7;
+- Node.js 24;
+- drepturi de creare resurse și RBAC;
+- administrator Entra pentru roluri și consent;
+- abonamentul/tenantul verificat înainte de provisioning.
+
+## Verificări locale
 
 ```powershell
+npm ci
+npm test
+npm run typecheck
+npm run lint
+npm run build
+npm run build --workspace @mfib/document-functions
 az bicep build --file .\infra\main.bicep
-az bicep build-params .\infra\parameters\example.bicepparam
+az bicep lint --file .\infra\main.bicep
+az bicep build-params --file .\infra\parameters\example.bicepparam
 ```
 
-## Infrastructure
+## 1. Context Azure
 
 ```powershell
-az login --tenant <tenant-id>
-az account set --subscription <subscription-id>
-$clientId = az ad app create --display-name "Document Processor" --sign-in-audience AzureADMyOrg --enable-id-token-issuance true --query appId -o tsv
-.\scripts\deploy.ps1 -SubscriptionId <subscription-id> -TenantId <tenant-id> -EnvironmentName prod -Location westeurope -ResourceGroupName rg-document-processor -EntraApplicationClientId $clientId
+az login --tenant <TENANT_ID>
+az account set --subscription <SUBSCRIPTION_ID>
 ```
 
-The script validates the active tenant/subscription, runs validation and `what-if`, and stops without provisioning unless `-ConfirmDeployment` is specified. Review all resource SKUs, regional availability, permissions, and costs before confirming. The portal defaults to B1; S1 and asynchronous scaling are optional through `appServiceSkuName`.
+Confirmă abonamentul, tenantul, regiunea, resource group-ul și costurile înainte
+de `what-if`.
 
-PII anonymization is disabled by default for portable/new deployments, and is
-enabled in the existing MFIB deployment. To prepare another deployment with the
-feature enabled, pass `-EnablePiiRedaction`; the maximum is
-currently capped at 10 pages per document and the default render resolution is
-300 DPI. The matching GitHub workflow inputs are also disabled/conservative by
-default. Enabling PII requires a reviewed `what-if`, successful identity and
-runtime checks, native-package verification, privacy acceptance tests, and
-environment approval. Do not enable it in a shared environment before those
-gates pass.
-
-After provisioning, configure the redirect URI, roles, delegated Microsoft Graph `User.Read` permission, and managed-identity federated credential using the deployment outputs `portalUrl` and `authManagedIdentityPrincipalId`:
+## 2. Înregistrarea Entra
 
 ```powershell
-.\scripts\setup-entra.ps1 -TenantId <tenant-id> -AppDisplayName "Document Processor" -ExistingClientId $clientId -PortalUrl <portal-url> -AuthManagedIdentityPrincipalId <auth-managed-identity-principal-id>
+$clientId = az ad app create `
+  --display-name "Document Processor" `
+  --sign-in-audience AzureADMyOrg `
+  --enable-id-token-issuance true `
+  --query appId -o tsv
 ```
 
-App Service Authentication is configured to fail closed. An administrator must also grant any required consent and assign users/groups the `Processor.User` or `Processor.Admin` app role. The portal uses delegated `User.Read` to display the signed-in user's name; existing sessions must sign in again after the permission is added. No client secret is needed.
+## 3. Infrastructura
 
-The Entra bootstrap now sets `appRoleAssignmentRequired=true` on the enterprise
-application. Confirm at least one `Processor.User` or `Processor.Admin` assignment
-before enabling this setting on an existing deployment. The application no longer
-grants an implicit user role to tenant members.
+### Script PowerShell portabil
 
-## GitHub deployment
+```powershell
+.\scripts\deploy.ps1 `
+  -SubscriptionId <SUBSCRIPTION_ID> `
+  -TenantId <TENANT_ID> `
+  -EnvironmentName prod `
+  -Location westeurope `
+  -ResourceGroupName rg-document-processor `
+  -EntraApplicationClientId $clientId `
+  -ConfirmDeployment
+```
 
-Configure an Azure federated identity credential for the repository and the `production` GitHub environment. Add `AZURE_CLIENT_ID` and `AZURE_SUBSCRIPTION_ID` repository/environment secrets, protect the `production` environment with required reviewers, and manually dispatch `.github/workflows/deploy.yml`. Give the deployment identity Storage Blob Data Contributor access to the private `function-packages` container. The workflow runs infrastructure what-if and deployment, publishes the portal, uploads the Functions package to that container, restarts the Function App, and synchronizes its triggers.
+Fără `-ConfirmDeployment`, scriptul validează și afișează `what-if`, dar nu
+provisionază.
 
-The standard workflow targets the Windows x64 Functions plan and explicitly
-installs Windows x64 optional native dependencies for `sharp` and
-`@napi-rs/canvas`. A Linux Functions target requires a separately validated
-Linux package and accessible deployment runner; the existing public GitHub
-runner cannot reach private endpoints.
+### Parametri importanți
 
-CI also creates a verified Linux x64 portal package containing PDF.js, Sharp and
-Canvas native binaries. Use that artifact for App Service rather than packaging
-the portal from a Windows workstation.
+| Parametru | Implicit | Explicație |
+|---|---:|---|
+| `appServiceSkuName` | `B1` | Poate fi `B1` sau `S1` |
+| `enablePiiRedaction` | `false` | Activează modulul PII |
+| `piiMaxPages` | `10` | Limita PII |
+| `redactionRenderDpi` | `300` | Rezoluția rasterizării |
+| `enablePrivateNetworking` | `false` | VNet, endpoint-uri private, DNS |
+| `enableMalwareScanning` | `false` | Flag rezervat; necesită activare/cost separat |
 
-No Azure deployment is run automatically from a clone or local build.
+Instalările noi păstrează PII dezactivat. Instanța MFIB activă îl setează explicit
+la `true`.
+
+## 4. Configurarea Entra
+
+```powershell
+.\scripts\setup-entra.ps1 `
+  -TenantId <TENANT_ID> `
+  -AppDisplayName "Document Processor" `
+  -ExistingClientId $clientId `
+  -PortalUrl <PORTAL_URL> `
+  -AuthManagedIdentityPrincipalId <IDENTITY_PRINCIPAL_ID>
+```
+
+Scriptul configurează:
+
+- redirect URI;
+- `Processor.User` și `Processor.Admin`;
+- Microsoft Graph `User.Read`;
+- federated credential pentru App Service;
+- `appRoleAssignmentRequired=true`.
+
+Înainte de enforcement pe o instanță existentă, verifică cel puțin o atribuire
+validă de rol.
+
+## 5. Publicarea codului
+
+```powershell
+npm ci
+npm run build
+npm run build --workspace @mfib/document-functions
+```
+
+Workflow-ul GitHub `.github/workflows/deploy.yml`:
+
+- rulează testele și build-urile;
+- verifică pachetul Linux x64 al portalului;
+- verifică pachetul Windows x64 al Functions;
+- rulează `what-if` pentru infrastructură;
+- publică portalul și workerul;
+- sincronizează trigger-ele.
+
+Portalul Windows nu trebuie împachetat pe Linux local și invers. CI este sursa
+recomandată pentru artefactele cu binare native.
+
+## 6. Verificare după deployment
+
+```text
+GET https://<portal>/api/health -> 200 {"status":"ok"}
+GET /api/me fără autentificare -> 401
+```
+
+Verifică și:
+
+- `ENABLE_PII_REDACTION`;
+- Node.js 24 x64 și trigger-ele Functions;
+- rolurile Storage/Cognitive Services;
+- un upload sintetic și un export complet;
+- un cleanup după expirarea SAS-ului.
+
+## Rollback
+
+1. Redeployează artefactul anterior validat.
+2. Restartează App Service și Functions.
+3. Reexecută trigger sync.
+4. Nu restaura metadate sau blob-uri manual fără a verifica owner/tenant.
+5. Dacă PII provoacă regresie, setează `ENABLE_PII_REDACTION=false` pe ambele
+   componente și verifică health-ul.
