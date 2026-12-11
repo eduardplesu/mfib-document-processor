@@ -5,10 +5,26 @@
 
 Portal web securizat (Next.js 15 + Azure Functions Serverless + **Azure Content Understanding `prebuilt-layout` (`2026-06-01-preview`)** + **Foundry OpenAI `gpt-5.6-terra`**) pentru procesarea OCR de înaltă precizie a documentelor scanate (chiar și de **sute de pagini**, până la 2.000 pagini/document) și a capturilor de ecran (PDF, JPG, PNG, TIFF), cu detectarea automată a tipului fiecărei pagini și reconstrucția fidelă în **Markdown (`content.md`)**, descărcare individuală sau ca arhivă **ZIP** și curățare completă a sesiunii de lucru.
 
-Modulul experimental **Anonimizare documente** adaugă detectare PII, verificare
-umană și export PDF/Markdown redactat. Este dezactivat implicit, are o limită
-inițială de 10 pagini/document și nu este încă pregătit pentru activare în
-producție; limitele și pașii rămași sunt documentați în
+## Starea deploymentului MFIB
+
+- `main` și CI sunt sursa curentă de adevăr; codul live este publicat din
+  artefactul Linux verificat pentru App Service și artefactul Windows x64 pentru
+  Functions.
+- Instanța MFIB folosește App Service `B1`, Functions Consumption `Y1`, Node.js
+  24 x64 și PII activ la limita de 10 pagini/document, 300 DPI.
+- Accesul cere rol explicit în Enterprise Application; `Processor.User` /
+  `Processor.Admin` este obligatoriu.
+- Raportul de validare al unui export apare numai după semnarea umană și
+  validarea tehnică; un export reușit are `technicalValidationPassed=true` și
+  `residualDetections=0`.
+
+Modulul **Anonimizare documente** este activ în instanța MFIB existentă și
+folosește Azure Content Understanding pentru OCR/coordonate și Azure Language
+PII cu detectarea automată a limbii și catalogul complet de categorii. Pentru
+alte instalări, rămâne opt-in (`ENABLE_PII_REDACTION=true`) și are limita
+inițială de 10 pagini/document la 300 DPI. Detecțiile sigur mapate sunt aprobate
+automat, iar candidatul final poate fi acceptat într-o singură acțiune; limitele
+și operațiunile sunt documentate în
 [arhitectura de anonimizare](./docs/anonymization-architecture.md) și
 [ghidul utilizatorului](./docs/ghid-anonimizare.md). Limita de 2.000 de pagini
 menționată mai sus se referă la digitalizare, nu la anonimizare.
@@ -19,7 +35,7 @@ menționată mai sus se referă la digitalizare, nu la anonimizare.
 
 ## Funcționalități principale
 
-- **Ecran dedicat de autentificare (Auth Gate)** înainte de intrarea în aplicație, integrat cu **Microsoft Entra ID** (App Service Easy Auth v2 fără client secret, folosind *User-Assigned Managed Identity* + *Federated Identity Credential*) și afișarea numelui complet din **Microsoft Graph** (`/v1.0/me`), cu suport complet și pentru utilizatori **B2B Guest**.
+- **Ecran dedicat de autentificare (Auth Gate)** înainte de intrarea în aplicație, integrat cu **Microsoft Entra ID** (App Service Easy Auth v2 fără client secret, folosind *User-Assigned Managed Identity* + *Federated Identity Credential*) și afișarea numelui complet din **Microsoft Graph** (`/v1.0/me`), cu suport și pentru utilizatori **B2B Guest**. Enterprise Application cere explicit `Processor.User` / `Processor.Admin`; utilizatorilor tenantului nu li se mai atribuie implicit acces.
 - **Izolare strictă per utilizator și tenant (`OwnerId` + `TenantId`)**: fiecare utilizator autentificat își vede, procesează, descarcă și șterge exclusiv propriile documente. Niciun utilizator nu poate accesa documentele altui coleg.
 - **Upload direct în Azure Blob Storage** prin URL-uri SAS de delegare cu durată scurtă (*User Delegation SAS*), fără expunerea cheilor de stocare (`allowSharedKeyAccess: false`, `allowBlobPublicAccess: false`).
 - **Motor hibrid fără pierdere de conținut pe documente mari (până la 2.000 pagini/fișier)**:
@@ -33,7 +49,8 @@ menționată mai sus se referă la digitalizare, nu la anonimizare.
   - **Verificare anti-pierdere (`isLlmPageOutputComplete`)**: garantează că niciun rând și nicio valoare numerică nu sunt omise la rafinarea cu `gpt-5.6-terra`.
 - **Exportul digitalizării în Markdown (`content.md`)**: ușor de citit, analizat sau importat ulterior, fără generarea de sute de foi Excel fragmentate.
 - **Descărcare în masă (`Selectează toate` + `Descarcă selecția ca ZIP`)**: generare rapidă a arhivei ZIP și declanșare automată a descărcării în browser.
-- **Curățare sesiune (`Curăță sesiunea`)**: după descărcarea rezultatelor, utilizatorul poate șterge printr-un singur clic toate fișierele de intrare (`staging`, `incoming`), rezultatele intermediare (`results`), exporturile și arhivele (`outputs`) + înregistrările din Table Storage aferente sesiunii sale.
+- **Curățare sesiune (`Curăță sesiunea`)**: șterge toate fișierele și înregistrările utilizatorului, cu fencing ETag/lease și reluare idempotentă. Pentru a preveni recrearea unui blob printr-un SAS încă valid, butonul devine disponibil după expirarea SAS-ului de 15 minute + 2 minute de siguranță; UI arată timpul rămas.
+- **Anonimizare PII orientată pe Azure Language**: limba și toate categoriile PII sunt detectate automat; preview-ul candidat folosește măști negre, iar **Acceptă candidatul și exportă** finalizează rezultatul fără o nouă rundă redundantă PII după sign-off.
 - **Indicatori vizuali de stare colorați**:
   - **Finalizat** (verde), **În curs de procesare / În așteptare** (mov), **Necesită verificare** (galben/ambră), **Eroare** (roșu), **Se încarcă** (albastru).
 
@@ -43,7 +60,7 @@ menționată mai sus se referă la digitalizare, nu la anonimizare.
 
 ```mermaid
 flowchart LR
-  Browser -->|Autentificare Entra ID| App[Next.js App Service S1]
+  Browser -->|Autentificare Entra ID| App[Next.js App Service B1]
   App -->|Profil /v1.0/me| Graph[Microsoft Graph]
   App -->|User Delegation SAS| Blob[(Private Blob Storage)]
   App -->|OwnerId + TenantId| Tables[(Azure Table Storage)]
@@ -61,7 +78,7 @@ flowchart LR
 
 | Resursă | Serviciu Azure | Configurație / SKU |
 |---|---|---|
-| Portal Web & API | Azure App Service (Linux) | Plan `S1`, runtime `NODE\|24-lts`, `asyncScalingEnabled: true` |
+| Portal Web & API | Azure App Service (Linux) | Plan implicit `B1`; `S1` configurabil prin `appServiceSkuName`, runtime `NODE\|24-lts` |
 | Worker Asincron | Azure Functions (Serverless) | Plan Consumption `Y1` (`Dynamic` — 0 € cost fix lunar, pay-per-execution; trece pe `EP1` doar dacă `enablePrivateNetworking = true`) |
 | Stocare Documente | Azure Storage Account | `Standard_LRS`, containere private (`staging`, `incoming`, `results`, `outputs`, `function-packages`), cozi (`document-jobs`, `archive-jobs`), tabele (`Jobs`, `Documents`, `Archives`) |
 | Motor OCR & LLM | Microsoft Foundry (`AIServices`) | `AIServices` SKU `S0`, Content Understanding `prebuilt-layout` (`2026-06-01-preview`) + deployment OpenAI **`gpt-5.6-terra`** (`GlobalStandard`) |
@@ -180,6 +197,10 @@ Rulați scriptul [scripts/setup-entra.ps1](./scripts/setup-entra.ps1) folosind o
 ```
 
 Apoi, în **Azure Portal → Microsoft Entra ID → Enterprise applications → Document Processor → Users and groups**, atribuiți utilizatorilor (atât membri interni, cât și utilizatori externi invitați ca **B2B Guest**) sau grupurilor dorite rolul **`Processor User`** (sau `Processor Admin`). Scriptul acordă și *tenant-wide admin consent* pentru `User.Read`, astfel încât utilizatorii **Guest** să se poată autentifica direct, fără ecran de aprobare administrativă.
+
+Scriptul setează și `appRoleAssignmentRequired=true`. Verificați o atribuire
+`Processor.User`/`Processor.Admin` existentă înainte de a rula bootstrap-ul pe o
+instanță activă; membrii tenantului fără rol nu mai primesc acces implicit.
 
 ---
 

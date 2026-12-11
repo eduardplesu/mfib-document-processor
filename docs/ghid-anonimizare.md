@@ -1,8 +1,8 @@
 # Ghid de utilizare: anonimizarea documentelor
 
-Modulul este experimental și este dezactivat implicit. Un administrator îl poate
-activa numai după validarea infrastructurii, a permisiunilor și a mediului de
-execuție. Detectarea automată poate omite informații: verificați fiecare rezultat
+Modulul este activ în instanța MFIB. Pentru o instalare nouă rămâne opt-in și un
+administrator îl activează numai după validarea infrastructurii și a
+permisiunilor. Detectarea automată poate omite informații: verificați rezultatul
 înainte de distribuire. Acest instrument nu stabilește conformitatea GDPR.
 
 ## Încărcare și configurare
@@ -38,6 +38,10 @@ sunt detectate automat și trebuie marcate manual.
    reziduale mapate sigur, zona este acoperită și verificarea este reluată
    automat de cel mult două ori. Dacă reziduul necesită o decizie, preview-ul
    arată PDF-ul candidat și numai noile excepții.
+5. Dacă sunt afișate numai excepții pe PDF-ul candidat, folosiți **Acceptă
+   candidatul și exportă**. Acțiunea aprobă zonele mapate, respinge intrările
+   fără coordonate și finalizează candidatul fără o nouă rundă redundantă
+   Language PII.
 
 Verificați separat indicatorii de **verificare umană** și **validare tehnică**.
 Niciunul nu garantează că au fost identificate toate informațiile sensibile.
@@ -59,6 +63,8 @@ inversă. Alegeți politica de divulgare adecvată și verificați inclusiv info
 contextuală care poate permite reidentificarea.
 
 Puteți anula un lot activ și apoi folosi **Curăță sesiunea** când procesarea s-a
-oprit și autorizația temporară de încărcare a expirat. O cerere OCR deja trimisă
-poate continua în Azure. Ștergerea logică nu implică neapărat eliminarea imediată
-a copiilor păstrate de politici de retenție, soft delete sau backup.
+oprit și autorizația temporară de încărcare a expirat. UI afișează timpul rămas;
+SAS-ul de upload este valid 15 minute, urmat de un buffer de siguranță de 2
+minute. O cerere OCR deja trimisă poate continua în Azure. Ștergerea logică nu
+implică neapărat eliminarea imediată a copiilor păstrate de politici de retenție,
+soft delete sau backup.
